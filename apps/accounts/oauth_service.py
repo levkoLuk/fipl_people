@@ -51,8 +51,10 @@ def resolve_google_user(claims: dict) -> User:
     * повторный вход определяется по стабильному ``sub`` провайдера;
     * существующий локальный пользователь связывается по email, если к нему
       ещё не привязан другой аккаунт Google;
-    * новый пользователь создаётся с непригодным паролем;
-    * заблокированный пользователь и служебная учётная запись отклоняются.
+    * новый пользователь создаётся с непригодным паролем и без одобрения —
+      администратор подтверждает учётную запись перед первым входом;
+    * заблокированный, неодобренный пользователь и служебная учётная запись
+      отклоняются.
     """
     if not isinstance(claims, dict):
         raise GoogleAuthError("Google не вернул данные профиля.")
@@ -101,7 +103,10 @@ def resolve_google_user(claims: dict) -> User:
             if user is None:
                 try:
                     with transaction.atomic():
-                        user = User.objects.create_user(email=email)
+                        user = User.objects.create_user(
+                            email=email,
+                            is_approved=False,
+                        )
                 except IntegrityError:
                     # Параллельный первый вход уже создал пользователя.
                     user = User.objects.get(email=email)
@@ -142,4 +147,9 @@ def resolve_google_user(claims: dict) -> User:
                 user = external.user
                 _ensure_login_allowed(user)
 
-        return user
+    if not user.is_approved:
+        raise GoogleAuthError(
+            "Учётная запись ожидает одобрения администратором."
+        )
+
+    return user

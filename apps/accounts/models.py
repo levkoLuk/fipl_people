@@ -89,6 +89,13 @@ class User(AbstractUser):
         default=True,
         help_text="Снятие флага блокирует вход без удаления данных.",
     )
+    is_approved = models.BooleanField(
+        "одобрен",
+        default=True,
+        help_text=(
+            "Новые пользователи Google ожидают одобрения администратором."
+        ),
+    )
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: list[str] = []
@@ -145,6 +152,11 @@ class User(AbstractUser):
         """Снимает блокировку учётной записи."""
         self.is_active = True
         self.save(update_fields=["is_active"])
+
+    def approve(self) -> None:
+        """Одобряет учётную запись для входа."""
+        self.is_approved = True
+        self.save(update_fields=["is_approved"])
 
 
 class ExternalAccount(models.Model):

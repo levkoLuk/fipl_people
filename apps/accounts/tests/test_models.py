@@ -31,6 +31,7 @@ class UserModelTests(TestCase):
     def test_default_flags(self):
         user = User.objects.create_user(email="flags@g.nsu.ru")
         self.assertTrue(user.is_active)
+        self.assertTrue(user.is_approved)
         self.assertFalse(user.is_staff)
         self.assertFalse(user.is_superuser)
 

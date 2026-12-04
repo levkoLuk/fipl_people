@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.accounts.roles import ROLE_ADMIN, ROLE_MODERATOR, ROLE_USER, sync_roles
+from apps.notifications.models import AuditLog
 from apps.testing import create_admin, create_student
 
 
@@ -272,6 +273,53 @@ class AdminAuditTests(TestCase):
         self.assertTrue(
             AuditLog.objects.filter(action=AuditLog.Action.USER_BLOCKED).exists()
         )
+
+
+class UserApprovalAdminTests(TestCase):
+    """Администратор может одобрять новых пользователей из списка."""
+
+    @classmethod
+    def setUpTestData(cls):
+        sync_roles()
+        cls.admin = create_admin("approver@g.nsu.ru")
+        cls.admin.is_staff = True
+        cls.admin.save(update_fields=["is_staff"])
+        cls.pending = User.objects.create_user(
+            email="pending@g.nsu.ru",
+            is_approved=False,
+        )
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def test_admin_can_approve_user_from_changelist(self):
+        response = self.client.post(
+            reverse("admin:accounts_user_changelist"),
+            {
+                "action": "approve_selected",
+                "_selected_action": [str(self.pending.pk)],
+            },
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.pending.refresh_from_db()
+        self.assertTrue(self.pending.is_approved)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action=AuditLog.Action.USER_APPROVED,
+                object_id=str(self.pending.pk),
+            ).exists()
+        )
+
+    def test_admin_sees_approval_field(self):
+        response = self.client.get(
+            reverse("admin:accounts_user_change", args=[self.pending.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        form = response.context["adminform"].form
+        self.assertIn("is_approved", form.fields)
 
 
 class PermissionModelTests(TestCase):

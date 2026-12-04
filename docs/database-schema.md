@@ -124,6 +124,7 @@ flowchart LR
 | `email` | varchar(254) | U, U(lower) | Логин; хранится в нижнем регистре |
 | `password` | varchar(128) | | Хеш Django; у доменных пользователей непригоден (`!…`) |
 | `is_active` | boolean | | Активность; снятие флага = блокировка |
+| `is_approved` | boolean | | Одобрение учётной записи администратором; новые Google-пользователи создаются неодобренными |
 | `is_staff` | boolean | | Доступ в административную панель |
 | `is_superuser` | boolean | | Все права без явного назначения |
 | `first_name`, `last_name` | varchar(150) | | Служебные поля персонала |
@@ -334,7 +335,7 @@ OAuth-токены и секреты не хранятся.
 |---|---|---|---|
 | `id` | bigint | PK | |
 | `actor_id` | bigint | FK → `accounts_user`, SET NULL, null | Автор действия |
-| `action` | varchar(32) | CHECK-список | `role_changed`, `user_blocked`, `user_unblocked`, `catalog_changed`, `moderation_action`, `settings_changed`, `other` |
+| `action` | varchar(32) | CHECK-список | `role_changed`, `user_blocked`, `user_unblocked`, `user_approved`, `user_approval_revoked`, `catalog_changed`, `moderation_action`, `settings_changed`, `other` |
 | `object_type` | varchar(100) | | Метка модели |
 | `object_id` | varchar(64) | | Идентификатор объекта |
 | `details` | jsonb | | Подробности |
@@ -691,6 +692,7 @@ stateDiagram-v2
 | Просмотр материалов и каталога | да | да | да | да |
 | Публикация / отклонение редакций | нет | да | да | да |
 | Блокировка пользователей | нет | нет | да | да |
+| Одобрение пользователей | нет | нет | да | да |
 | Назначение ролей USER/MODERATOR/ADMIN | нет | нет | да | да |
 | Изменение `is_staff` / `is_superuser` | нет | нет | **нет** | да |
 | Изменение состава и разрешений групп | нет | нет | **нет** (только просмотр) | да |
@@ -707,8 +709,9 @@ stateDiagram-v2
 
 ### 9.3. Журналирование
 
-`AuditLog` фиксирует изменение ролей, блокировку и разблокировку, изменения
-каталога и все действия модерации. Изменение ролей записывается в
+`AuditLog` фиксирует изменение ролей, блокировку и разблокировку, одобрение и
+отмену одобрения пользователя, изменения каталога и все действия модерации.
+Изменение ролей записывается в
 `save_related()` — после сохранения связи «пользователь — группы», иначе
 сравнение с предыдущим состоянием не дало бы результата.
 
@@ -742,6 +745,7 @@ erDiagram
         bigint id PK "первичный ключ"
         varchar(254) email UK "уникальный логин"
         boolean is_active
+        boolean is_approved
         boolean is_staff
         boolean is_superuser
         timestamptz date_joined
@@ -1018,6 +1022,7 @@ python manage.py runserver
 | `accounts` | `0001_initial` | `User`, `ExternalAccount`, `Profile`, `ProfileLink` |
 | `accounts` | `0002_user_email_case_insensitive_unique` | нормализация email + индекс `lower(email)` |
 | `accounts` | `0003_externalaccount_user_provider_unique` | один внешний аккаунт провайдера на пользователя |
+| `accounts` | `0004_user_is_approved` | флаг одобрения учётной записи |
 | `catalog` | `0001_initial` | `Semester`, `Discipline`, `SemesterDiscipline`, `MaterialType` |
 | `catalog` | `0002_initial_material_types` | 9 типов материалов (данные) |
 | `content` | `0001_initial` | `Article`, `ArticleVersion`, `FileAttachment`, `Comment` |
@@ -1025,6 +1030,7 @@ python manage.py runserver
 | `moderation` | `0001_initial` | `ModerationEvent`, `Report`, `FeedbackMessage` |
 | `moderation` | `0002_status_check_constraints` | CHECK-домены статусов жалоб и обращений |
 | `notifications` | `0001_initial` | `Notification`, `AuditLog` |
+| `notifications` | `0002_alter_auditlog_action` | действия одобрения пользователя |
 
 ### 12.4. Обновление существующей базы второго этапа
 

@@ -98,6 +98,8 @@ class AuditLog(models.Model):
         ROLE_CHANGED = "role_changed", "Изменение ролей"
         USER_BLOCKED = "user_blocked", "Блокировка пользователя"
         USER_UNBLOCKED = "user_unblocked", "Разблокировка пользователя"
+        USER_APPROVED = "user_approved", "Одобрение пользователя"
+        USER_APPROVAL_REVOKED = "user_approval_revoked", "Отмена одобрения пользователя"
         CATALOG_CHANGED = "catalog_changed", "Изменение каталога"
         MODERATION_ACTION = "moderation_action", "Действие модерации"
         SETTINGS_CHANGED = "settings_changed", "Изменение настроек"

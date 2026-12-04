@@ -36,10 +36,12 @@ def fake_oauth_client():
 
 
 class ResolveGoogleUserTests(TestCase):
-    def test_first_login_creates_user_and_external_account(self):
-        user = resolve_google_user(google_claims())
+    def test_first_login_creates_pending_user_and_external_account(self):
+        with self.assertRaises(GoogleAuthError):
+            resolve_google_user(google_claims())
 
-        self.assertEqual(user.email, "student@g.nsu.ru")
+        user = User.objects.get(email="student@g.nsu.ru")
+        self.assertFalse(user.is_approved)
         self.assertFalse(user.has_usable_password())
         self.assertFalse(user.is_staff)
         self.assertFalse(user.is_superuser)
@@ -53,12 +55,24 @@ class ResolveGoogleUserTests(TestCase):
         self.assertTrue(external.email_verified)
 
     def test_repeated_login_reuses_existing_account(self):
+        existing = User.objects.create_user(email="student@g.nsu.ru")
         first = resolve_google_user(google_claims())
         second = resolve_google_user(google_claims())
 
-        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(first.pk, existing.pk)
+        self.assertEqual(second.pk, existing.pk)
         self.assertEqual(ExternalAccount.objects.count(), 1)
         self.assertEqual(User.objects.count(), 1)
+
+    def test_pending_user_can_login_after_approval(self):
+        with self.assertRaises(GoogleAuthError):
+            resolve_google_user(google_claims())
+
+        user = User.objects.get(email="student@g.nsu.ru")
+        user.approve()
+
+        resolved = resolve_google_user(google_claims())
+        self.assertEqual(resolved.pk, user.pk)
 
     def test_existing_user_is_linked_by_email(self):
         existing = User.objects.create_user(email="student@g.nsu.ru")
@@ -101,16 +115,18 @@ class ResolveGoogleUserTests(TestCase):
                 )
 
     def test_email_is_normalized(self):
-        user = resolve_google_user(google_claims(email="  Student@G.NSU.RU "))
+        with self.assertRaises(GoogleAuthError):
+            resolve_google_user(google_claims(email="  Student@G.NSU.RU "))
 
-        self.assertEqual(user.email, "student@g.nsu.ru")
+        self.assertEqual(User.objects.get().email, "student@g.nsu.ru")
 
     def test_email_verified_string_is_accepted(self):
-        user = resolve_google_user(
-            google_claims(email_verified="true")
-        )
+        with self.assertRaises(GoogleAuthError):
+            resolve_google_user(
+                google_claims(email_verified="true")
+            )
 
-        self.assertEqual(user.email, "student@g.nsu.ru")
+        self.assertEqual(User.objects.get().email, "student@g.nsu.ru")
 
     def test_unverified_email_is_rejected(self):
         with self.assertRaises(GoogleAuthError):
@@ -295,6 +311,9 @@ class GoogleLoginViewTests(TestCase):
 
 
 class GoogleCallbackViewTests(TestCase):
+    def setUp(self):
+        self.approved_user = User.objects.create_user(email="student@g.nsu.ru")
+
     def _patch_oauth(self, oauth):
         return mock.patch("apps.accounts.views.get_oauth", return_value=oauth)
 
@@ -344,6 +363,25 @@ class GoogleCallbackViewTests(TestCase):
             reverse("accounts:profile"),
             fetch_redirect_response=False,
         )
+
+    def test_callback_reports_pending_user(self):
+        oauth = fake_oauth_client()
+        oauth.google.authorize_access_token.return_value = {
+            "userinfo": google_claims(email="pending@g.nsu.ru")
+        }
+
+        with self._patch_oauth(oauth):
+            response = self.client.get(reverse("accounts:google_callback"))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(
+            response,
+            "ожидает одобрения",
+            status_code=403,
+        )
+        pending = User.objects.get(email="pending@g.nsu.ru")
+        self.assertFalse(pending.is_approved)
+        self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_callback_reports_google_error(self):
         response = self.client.get(

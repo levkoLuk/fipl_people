@@ -395,6 +395,7 @@ OAuth-токены и секреты не хранятся.
 | `accounts_user_email_key` | `accounts_user` | `email` | Точная уникальность |
 | `uniq_user_email_case_insensitive` | `accounts_user` | `lower(email)` | **Уникальность без учёта регистра** |
 | `uniq_external_account_provider_uid` | `accounts_externalaccount` | `(provider, provider_uid)` | Один внешний аккаунт — одна запись |
+| `uniq_external_account_user_provider` | `accounts_externalaccount` | `(user_id, provider)` | Не более одного аккаунта провайдера на пользователя |
 | `accounts_profile_user_id_key` | `accounts_profile` | `user_id` | Один профиль на пользователя |
 | `catalog_semester_number_key` | `catalog_semester` | `number` | Уникальность номера семестра |
 | `catalog_discipline_slug_key` | `catalog_discipline` | `slug` | Уникальность слага |
@@ -1016,6 +1017,7 @@ python manage.py runserver
 |---|---|---|
 | `accounts` | `0001_initial` | `User`, `ExternalAccount`, `Profile`, `ProfileLink` |
 | `accounts` | `0002_user_email_case_insensitive_unique` | нормализация email + индекс `lower(email)` |
+| `accounts` | `0003_externalaccount_user_provider_unique` | один внешний аккаунт провайдера на пользователя |
 | `catalog` | `0001_initial` | `Semester`, `Discipline`, `SemesterDiscipline`, `MaterialType` |
 | `catalog` | `0002_initial_material_types` | 9 типов материалов (данные) |
 | `content` | `0001_initial` | `Article`, `ArticleVersion`, `FileAttachment`, `Comment` |
@@ -1026,14 +1028,16 @@ python manage.py runserver
 
 ### 12.4. Обновление существующей базы второго этапа
 
-Миграции `0002` аддитивны: таблицы не пересоздаются, данные не удаляются.
-Проверено на копии базы первого этапа (PostgreSQL 16.9): миграция
+Миграции `0002` и `0003` аддитивны: таблицы не пересоздаются, данные не
+удаляются. Проверено на копии базы первого этапа (PostgreSQL 16.9): миграция
 `accounts/0002` нормализовала существующий адрес `Legacy.User@G.NSU.RU` →
-`legacy.user@g.nsu.ru`, затем добавился индекс.
+`legacy.user@g.nsu.ru`, затем добавился индекс. `accounts/0003` добавляет
+уникальность пары «пользователь — провайдер».
 
-Если в базе уже есть несколько `pending`-редакций одной статьи или адреса,
-различающиеся только регистром, миграция остановится с ошибкой уникальности —
-такие записи нужно предварительно привести в порядок вручную.
+Если в базе уже есть несколько `pending`-редакций одной статьи, адреса,
+различающиеся только регистром, или несколько внешних аккаунтов одного
+провайдера у пользователя, миграция остановится с ошибкой уникальности — такие
+записи нужно предварительно привести в порядок вручную.
 
 ### 12.5. Тесты
 
@@ -1073,9 +1077,8 @@ python tools/verify_diagrams.py                         # диаграммы
 
 Вне границ текущего этапа (по условиям задачи):
 
-* клиентская часть (HTML/CSS/JS), страницы сайта;
+* клиентская часть (HTML/CSS/JS), страницы каталога и материалов;
 * REST API;
-* полноценная авторизация через Google (модель `ExternalAccount` готова);
 * поиск по названиям и содержанию (структура БД подготовлена);
 * пользовательский интерфейс модерации (сервисные операции и действия админки
   готовы);

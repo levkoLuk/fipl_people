@@ -14,6 +14,7 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from config.database import postgres_config_from_url
 from config.env import load_env_file
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -102,9 +103,35 @@ ASGI_APPLICATION = "config.asgi.application"
 # ---------------------------------------------------------------------------
 # Целевая СУБД — PostgreSQL. Значение DJANGO_DB_ENGINE=sqlite предназначено
 # только для локальных проверок и автотестов на машинах без сервера PostgreSQL.
+# Если задан DATABASE_URL (или POSTGRES_URL), он имеет приоритет над
+# DJANGO_DB_ENGINE и отдельными POSTGRES_* переменными.
 DB_ENGINE = os.getenv("DJANGO_DB_ENGINE", "postgresql").strip().lower()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip() or os.getenv(
+    "POSTGRES_URL", ""
+).strip()
 
-if DB_ENGINE == "sqlite":
+if DATABASE_URL:
+    try:
+        database_config = postgres_config_from_url(DATABASE_URL)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"Некорректный DATABASE_URL: {exc}") from exc
+
+    database_config["CONN_MAX_AGE"] = int(
+        os.getenv("POSTGRES_CONN_MAX_AGE", "60")
+    )
+    database_config["TEST"] = {
+        "NAME": os.getenv("POSTGRES_TEST_DB")
+        or f"test_{database_config['NAME']}"
+    }
+    if (
+        env_bool("POSTGRES_REQUIRE_SSL", True)
+        and "sslmode" not in database_config["OPTIONS"]
+    ):
+        database_config["OPTIONS"]["sslmode"] = os.getenv(
+            "POSTGRES_SSLMODE", "prefer"
+        )
+    DATABASES = {"default": database_config}
+elif DB_ENGINE == "sqlite":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
@@ -136,6 +163,10 @@ else:
         "Допустимо: 'postgresql' или 'sqlite'."
     )
 
+# Применять неприменённые миграции перед запуском runserver. По умолчанию
+# включено только в DEBUG; в production миграции запускаются отдельно.
+DJANGO_AUTO_MIGRATE = env_bool("DJANGO_AUTO_MIGRATE", DEBUG)
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ---------------------------------------------------------------------------
@@ -148,6 +179,22 @@ AUTH_USER_MODEL = "accounts.User"
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
 ]
+
+# ---------------------------------------------------------------------------
+# Вход через Google (OpenID Connect)
+# ---------------------------------------------------------------------------
+# Значения выдаются в Google Cloud Console для OAuth-клиента типа
+# «Web application». Redirect URI должен совпадать с зарегистрированным.
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "")
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "")
+GOOGLE_OAUTH_REDIRECT_URI = os.getenv("GOOGLE_OAUTH_REDIRECT_URI", "")
+# Служебные учётные записи по умолчанию не входят через Google: доступ в
+# /admin/ остаётся парольным, как описано в модели безопасности проекта.
+GOOGLE_OAUTH_ALLOW_STAFF = env_bool("GOOGLE_OAUTH_ALLOW_STAFF", False)
+
+LOGIN_URL = "accounts:login"
+LOGIN_REDIRECT_URL = "accounts:profile"
+LOGOUT_REDIRECT_URL = "accounts:login"
 
 # Пользователи входят через Google (см. ExternalAccount); пароли для них
 # не задаются (set_unusable_password). Валидаторы применяются только к

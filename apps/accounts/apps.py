@@ -13,4 +13,4 @@ class AccountsConfig(AppConfig):
 
     def ready(self) -> None:
         # Регистрация сигналов создания профиля при появлении пользователя.
-        from apps.accounts import signals  # noqa: F401
+        from apps.accounts import checks, signals  # noqa: F401

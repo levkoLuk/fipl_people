@@ -1,13 +1,13 @@
 """URL-конфигурация проекта FIPLPEOPLE.RU.
 
-Клиентская часть и публичные страницы не входят в текущую задачу:
-маршруты появятся на следующих этапах. Сейчас доступна только
-административная панель Django.
+Сейчас доступны административная панель Django и вход через Google.
+Публичные страницы каталога и REST API появятся на следующих этапах.
 """
 
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("accounts/", include("apps.accounts.urls")),
 ]

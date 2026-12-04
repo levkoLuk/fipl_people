@@ -192,6 +192,10 @@ class ExternalAccount(models.Model):
                 fields=["provider", "provider_uid"],
                 name="uniq_external_account_provider_uid",
             ),
+            models.UniqueConstraint(
+                fields=["user", "provider"],
+                name="uniq_external_account_user_provider",
+            ),
         ]
         indexes = [
             models.Index(fields=["user", "provider"], name="ext_acc_user_provider_idx"),

@@ -10,6 +10,7 @@ erDiagram
         varchar(254) email UK "логин; хранится в нижнем регистре"
         varchar(128) password "хеш; у доменных пользователей непригоден"
         boolean is_active "блокировка без удаления данных"
+        boolean is_approved "одобрен администратором"
         boolean is_staff "доступ в Django Admin"
         boolean is_superuser "полные права; выдаёт только суперпользователь"
         varchar(150) first_name

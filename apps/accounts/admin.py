@@ -8,7 +8,8 @@
   суперпользователь — иначе выдача группе всех разрешений была бы обходом
   ролевой модели;
 * обычный администратор назначает штатные роли USER / MODERATOR / ADMIN
-  через поле «Роли» и блокирует учётные записи;
+  через поле «Роли», блокирует учётные записи и одобряет новых пользователей
+  действием «Одобрить выбранных пользователей»;
 * обычный администратор не может изменять и удалять суперпользователей и
   сбрасывать чужие пароли (захват учётной записи);
 * привязка внешних аккаунтов Google доступна только суперпользователю:
@@ -104,13 +105,21 @@ class UserAdmin(DjangoUserAdmin):
         "email",
         "roles_display",
         "is_active",
+        "is_approved",
         "is_staff",
         "is_superuser",
         "date_joined",
         "last_login",
     )
-    list_filter = ("is_active", "is_staff", "is_superuser", "groups")
+    list_filter = (
+        "is_active",
+        "is_approved",
+        "is_staff",
+        "is_superuser",
+        "groups",
+    )
     search_fields = ("email", "profile__display_name")
+    actions = ("approve_selected", "delete_selected")
     readonly_fields = ("last_login", "date_joined")
     filter_horizontal = ("groups", "user_permissions")
     fieldsets = (
@@ -124,6 +133,7 @@ class UserAdmin(DjangoUserAdmin):
             {
                 "fields": (
                     "is_active",
+                    "is_approved",
                     "is_staff",
                     "is_superuser",
                     "groups",
@@ -176,7 +186,7 @@ class UserAdmin(DjangoUserAdmin):
         return (
             (None, {"fields": account_fields}),
             (_("Профиль"), {"fields": ("first_name", "last_name")}),
-            (_("Права"), {"fields": ("is_active", "roles")}),
+            (_("Права"), {"fields": ("is_active", "is_approved", "roles")}),
             (_("Даты"), {"fields": ("last_login", "date_joined")}),
         )
 
@@ -203,6 +213,39 @@ class UserAdmin(DjangoUserAdmin):
     @admin.display(description="роли")
     def roles_display(self, obj: User) -> str:
         return ", ".join(sorted(obj.role_names)) or "—"
+
+    @admin.action(
+        description="Одобрить выбранных пользователей",
+        permissions=["change"],
+    )
+    def approve_selected(self, request, queryset) -> None:
+        """Одобряет вход для выбранных учётных записей."""
+        approved = 0
+        for user in queryset:
+            # Обычный администратор не управляет суперпользователями.
+            if user.is_superuser and not request.user.is_superuser:
+                continue
+            if user.is_approved:
+                continue
+            user.approve()
+            record_audit(
+                actor=request.user,
+                action=AuditLog.Action.USER_APPROVED,
+                obj=user,
+                details={"email": user.email},
+            )
+            approved += 1
+
+        if approved:
+            self.message_user(
+                request,
+                f"Одобрено пользователей: {approved}.",
+            )
+        else:
+            self.message_user(
+                request,
+                "Нет пользователей, требующих одобрения.",
+            )
 
     # ------------------------------------------------------------------
     # Сохранение
@@ -232,6 +275,9 @@ class UserAdmin(DjangoUserAdmin):
         # Снимок состояния для журнала: save_related выполнится позже.
         request._fipl_previous_roles = previous.role_names if previous else set()
         request._fipl_previous_active = previous.is_active if previous else None
+        request._fipl_previous_approved = (
+            previous.is_approved if previous else None
+        )
 
         super().save_model(request, obj, form, change)
 
@@ -247,6 +293,22 @@ class UserAdmin(DjangoUserAdmin):
             record_audit(
                 actor=request.user,
                 action=action,
+                obj=obj,
+                details={"email": obj.email},
+            )
+
+        if (
+            request._fipl_previous_approved is not None
+            and request._fipl_previous_approved != obj.is_approved
+        ):
+            approval_action = (
+                AuditLog.Action.USER_APPROVED
+                if obj.is_approved
+                else AuditLog.Action.USER_APPROVAL_REVOKED
+            )
+            record_audit(
+                actor=request.user,
+                action=approval_action,
                 obj=obj,
                 details={"email": obj.email},
             )

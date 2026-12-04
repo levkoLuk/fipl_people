@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Вход — FIPL People</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4e8f0 100%);
+            color: #333;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+        }
+        main {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(0, 102, 204, 0.15);
+            max-width: 420px;
+            padding: 2.5rem;
+            text-align: center;
+            width: 100%;
+        }
+        h1 {
+            color: #0066cc;
+            margin-top: 0;
+        }
+        p {
+            color: #555;
+            line-height: 1.6;
+        }
+        .google-button {
+            background: #0066cc;
+            border-radius: 8px;
+            color: #fff;
+            display: inline-block;
+            font-weight: 600;
+            margin-top: 1.5rem;
+            padding: 0.9rem 1.6rem;
+            text-decoration: none;
+        }
+        .google-button:hover {
+            background: #0052a3;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Вход в FIPL People</h1>
+        {% if google_oauth_configured %}
+            <p>Используйте аккаунт Google в домене <strong>@{{ allowed_email_domain }}</strong>.</p>
+            <a class="google-button"
+               href="{% url 'accounts:google_login' %}{% if request.GET.next %}?next={{ request.GET.next|urlencode }}{% endif %}">
+                Войти через Google
+            </a>
+        {% else %}
+            <p>Вход через Google не настроен. Обратитесь к администратору.</p>
+        {% endif %}
+    </main>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}{{ member.display_name }} — ФИПЛХАБ{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Путь к профилю"><a href="{% url 'accounts:people' %}">Люди</a><span aria-hidden="true">/</span><span aria-current="page">{{ member.display_name }}</span></nav>
+<header class="page-heading">
+    {% if member.avatar %}<img class="avatar" src="{% url 'accounts:avatar' pk=member.pk %}" alt="" width="52" height="52">{% endif %}
+    <p class="eyebrow">Профиль участника</p>
+    <h1>{{ member.display_name }}</h1>
+</header>
+<div class="detail-layout">
+    <section class="panel prose">
+        <h2>О себе</h2>
+        {% if member.bio %}{{ member.bio|linebreaks }}{% else %}<p class="muted">Участник пока не добавил описание.</p>{% endif %}
+    </section>
+    {% if links %}
+        <section class="panel prose">
+            <h2>Ссылки</h2>
+            <ul>
+                {% for link in links %}<li>{% if link.url|slice:':8' == 'https://' or link.url|slice:':7' == 'http://' %}<a href="{{ link.url }}" rel="nofollow ugc">{{ link.title }}</a>{% else %}{{ link.title }}{% endif %}</li>{% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}

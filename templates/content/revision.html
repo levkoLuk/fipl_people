@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block title %}Редакция {{ version.version_number }} — ФИПЛХАБ{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Раздел кабинета">
+    <a href="{% url 'content:library' %}">Мои материалы</a><span aria-hidden="true">/</span>
+    <a href="{% url 'content:workspace' pk=version.article_id %}">История редакций</a><span aria-hidden="true">/</span>
+    <span aria-current="page">Редакция {{ version.version_number }}</span>
+</nav>
+<header class="page-heading">
+    <p class="eyebrow">{{ version.get_status_display }} · Редакция {{ version.version_number }}</p>
+    <h1>{{ version.title }}</h1>
+    <p>{{ version.semester_discipline.full_name }} · {{ version.material_type.name }}</p>
+</header>
+<div class="detail-layout">
+    <article class="panel prose">
+        <h2>Содержание</h2>
+        {% if version.content %}{{ version.content|urlize|linebreaks }}{% else %}<p>См. вложения.</p>{% endif %}
+    </article>
+    <aside class="panel attachments" aria-labelledby="attachments-title">
+        <h2 id="attachments-title">Вложения</h2>
+        <ul class="attachment-list">
+            {% for attachment in version.attachments.all %}
+                <li><a class="attachment" href="{% url 'content:private_download' pk=version.article_id version_id=version.pk file_id=attachment.pk %}" download>
+                    <span><strong>{{ attachment.original_name }}</strong><small>{{ attachment.size_bytes|filesizeformat }}</small></span><span class="card-arrow" aria-hidden="true">↓</span>
+                </a></li>
+            {% empty %}<li class="muted">К этой редакции не прикреплены файлы.</li>{% endfor %}
+        </ul>
+    </aside>
+</div>
+{% if version.review_comment %}
+<section class="page-section panel prose"><h2>Комментарий модератора</h2>{{ version.review_comment|linebreaks }}</section>
+{% endif %}
+{% if not version.article.is_deleted and perms.content.change_articleversion %}
+    {% if version.status == 'draft' or review_form.errors %}
+        <section class="page-section panel form-stack">
+            <h2>Отправка на проверку</h2>
+            <form class="form-stack" method="post" action="{% url 'content:review_submit' pk=version.article_id version_id=version.pk %}">
+                {% csrf_token %}
+                {% include 'form_fields.html' with form=review_form %}
+                <div class="action-row"><button class="button button-primary" type="submit">Отправить на проверку</button>
+                    <a class="button button-secondary" href="{% url 'content:edit_version' pk=version.article_id version_id=version.pk %}">Редактировать черновик</a></div>
+            </form>
+        </section>
+    {% elif version.status != 'pending' %}
+        <div class="action-row"><a class="button button-primary" href="{% url 'content:edit_version' pk=version.article_id version_id=version.pk %}">Создать черновик из редакции</a></div>
+    {% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ semester.name }} — ФИПЛХАБ{% endblock %}
+
+{% block content %}
+<nav class="breadcrumbs" aria-label="Путь по каталогу">
+    <a href="{% url 'catalog:catalog_home' %}">Каталог</a><span aria-hidden="true">/</span>
+    <span aria-current="page">{{ semester.name }}</span>
+</nav>
+<header class="page-heading">
+    <p class="eyebrow">Учебный каталог · Семестр {{ semester.number }}</p>
+    <h1>{{ semester.name }}</h1>
+    <p>Дисциплины: {{ semester.discipline_count }} <span aria-hidden="true">·</span> Опубликованные материалы: {{ semester.material_count }}</p>
+</header>
+<div class="section-heading"><h2>Дисциплины</h2><a class="text-link" href="{% url 'catalog:search' %}?semester={{ semester.number }}">Поиск по семестру ↗</a></div>
+{% if links %}
+<div class="cards">
+    {% for link in links %}
+        <a class="card card-link" href="{% url 'catalog:semester_discipline' number=semester.number slug=link.discipline.slug %}">
+            <span class="card-top"><span class="eyebrow">Дисциплина {{ forloop.counter|stringformat:'02d' }}</span><span class="card-arrow" aria-hidden="true">↗</span></span>
+            <h3>{{ link.discipline.name }}</h3>
+            {% if link.discipline.description %}<p>{{ link.discipline.description|truncatewords:25 }}</p>{% endif %}
+            <span class="card-meta">Материалы: {{ link.material_count }}</span>
+        </a>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state"><p>У этого семестра пока нет дисциплин.</p></div>
+{% endif %}
+{% endblock %}

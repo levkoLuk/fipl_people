@@ -1,41 +1,29 @@
 {% extends "base.html" %}
 
-{% block title %}Дисциплины — FIPL People{% endblock %}
+{% block title %}Дисциплины — ФИПЛХАБ{% endblock %}
 
 {% block content %}
-<div class="breadcrumb">
-    <a href="{% url 'catalog:catalog_home' %}">Каталог</a> → Дисциплины
-</div>
-
-<div class="hero">
+<header class="page-heading">
+    <p class="eyebrow">База знаний</p>
     <h1>Все дисциплины</h1>
-    <p>Выберите предмет для просмотра материалов</p>
-</div>
-
+    <p>Выберите предмет, чтобы открыть материалы из всех семестров, в которых он изучается.</p>
+</header>
+<nav class="tabs" aria-label="Представление каталога">
+    <a href="{% url 'catalog:catalog_home' %}">По семестрам</a>
+    <a href="{% url 'catalog:disciplines_list' %}" aria-current="page">По дисциплинам</a>
+</nav>
+{% if disciplines %}
 <div class="cards">
-    <a href="{% url 'catalog:discipline_detail' pk=1 %}" class="discipline-link">
-        <div class="card">
-            <h3>Математический анализ</h3>
-            <p>Основы математического анализа</p>
-        </div>
-    </a>
-    <a href="{% url 'catalog:discipline_detail' pk=2 %}" class="discipline-link">
-        <div class="card">
-            <h3>Линейная алгебра</h3>
-            <p>Векторы, матрицы, определители</p>
-        </div>
-    </a>
-    <a href="{% url 'catalog:discipline_detail' pk=3 %}" class="discipline-link">
-        <div class="card">
-            <h3>Программирование</h3>
-            <p>Основы программирования на Python</p>
-        </div>
-    </a>
-    <a href="{% url 'catalog:discipline_detail' pk=4 %}" class="discipline-link">
-        <div class="card">
-            <h3>Введение в языкознание</h3>
-            <p>Основы лингвистики</p>
-        </div>
-    </a>
+    {% for discipline in disciplines %}
+        <a class="card card-link" href="{% url 'catalog:discipline_detail' slug=discipline.slug %}">
+            <span class="card-top"><span class="eyebrow">Дисциплина</span><span class="card-arrow" aria-hidden="true">↗</span></span>
+            <h2>{{ discipline.name }}</h2>
+            {% if discipline.description %}<p>{{ discipline.description|truncatewords:25 }}</p>{% endif %}
+            <span class="card-meta">{% for link in discipline.catalog_links %}{% if not forloop.first %} · {% endif %}{{ link.semester.name }}{% endfor %}</span>
+        </a>
+    {% endfor %}
 </div>
+{% else %}
+<div class="empty-state"><p>Дисциплины скоро появятся в каталоге.</p></div>
+{% endif %}
 {% endblock %}

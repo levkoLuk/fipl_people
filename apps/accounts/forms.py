@@ -8,11 +8,13 @@
 """
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth.forms import BaseUserCreationForm, UserChangeForm
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.forms import inlineformset_factory
 
-from apps.accounts.models import User, normalize_email_address
+from apps.accounts.models import Profile, ProfileLink, User, normalize_email_address
 from apps.accounts.roles import ROLE_NAMES
 
 #: Поля пользователя, доступные только настоящему суперпользователю Django.
@@ -46,6 +48,28 @@ class UserCreationForm(EmailUniquenessMixin, BaseUserCreationForm):
     class Meta(BaseUserCreationForm.Meta):
         model = User
         fields = ("email",)
+
+
+class DomainUserCreationForm(EmailUniquenessMixin, forms.ModelForm):
+    """Обычный администратор создаёт учётную запись без пароля."""
+
+    def __init__(self, *args, actor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+    class Meta:
+        model = User
+        fields = ("email",)
+
+    def clean_email(self):
+        email = super().clean_email()
+        domain = settings.ALLOWED_EMAIL_DOMAIN.strip().lower()
+        if email.rsplit("@", 1)[-1] != domain:
+            raise ValidationError(f"Введите адрес в домене @{domain}.")
+        return email
+
+    def save(self, commit=True):
+        self.instance.set_unusable_password()
+        return super().save(commit=commit)
 
 
 class UserUpdateForm(EmailUniquenessMixin, UserChangeForm):
@@ -102,3 +126,30 @@ class UserUpdateForm(EmailUniquenessMixin, UserChangeForm):
     def _actor_is_superuser(self) -> bool:
         """Полномочия действующего лица; по умолчанию — минимальные."""
         return bool(getattr(self.actor, "is_superuser", False))
+
+
+class AvatarInput(forms.ClearableFileInput):
+    template_name = "accounts/avatar_input.html"
+
+
+class ProfileForm(forms.ModelForm):
+    bio = forms.CharField(
+        label="О себе", max_length=4000, required=False, widget=forms.Textarea(attrs={"rows": 5})
+    )
+
+    class Meta:
+        model = Profile
+        fields = ("display_name", "bio", "avatar", "is_public")
+        widgets = {"avatar": AvatarInput(attrs={"accept": "image/jpeg,image/png,image/webp,image/gif"})}
+        help_texts = {"avatar": "JPEG, PNG, WebP или GIF, до 5 МБ."}
+
+    def clean_avatar(self):
+        upload = self.files.get(self.add_prefix("avatar"))
+        if upload and upload.size > 5 * 1024 * 1024:
+            raise ValidationError("Размер аватара не должен превышать 5 МБ.")
+        return self.cleaned_data["avatar"]
+
+
+ProfileLinkFormSet = inlineformset_factory(
+    Profile, ProfileLink, fields=("title", "url", "is_public"), extra=1,
+)

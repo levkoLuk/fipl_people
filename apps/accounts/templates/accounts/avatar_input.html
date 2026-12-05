@@ -1,0 +1,7 @@
+{% if widget.is_initial %}
+    <p class="helptext">Аватар загружен.</p>
+    {% if not widget.required %}
+        <label class="checkbox-label"><input type="checkbox" name="{{ widget.checkbox_name }}" id="{{ widget.checkbox_id }}"{% if widget.attrs.checked %} checked{% endif %}> Удалить аватар</label>
+    {% endif %}
+{% endif %}
+<input type="{{ widget.type }}" name="{{ widget.name }}"{% include 'django/forms/widgets/attrs.html' %}>

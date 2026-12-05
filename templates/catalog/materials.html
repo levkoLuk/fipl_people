@@ -1,0 +1,21 @@
+{% if materials %}
+<ul class="material-list">
+    {% for version in materials %}
+        <li>
+            <a class="material-row" href="{% url 'content:detail' pk=version.article_id %}">
+                <div class="material-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></svg>
+                </div>
+                <div class="material-info">
+                    <div class="material-meta"><span class="tag">{{ version.material_type.name }}</span><span>{{ version.semester_discipline.discipline.name }} · {{ version.semester_discipline.semester.name }}</span></div>
+                    <h3>{{ version.title }}</h3>
+                    {% if version.content %}<p>{{ version.content|truncatewords:22 }}</p>{% endif %}
+                </div>
+                <span class="card-arrow" aria-hidden="true">↗</span>
+            </a>
+        </li>
+    {% endfor %}
+</ul>
+{% else %}
+<div class="empty-state"><p>{{ empty_message|default:'Здесь пока нет опубликованных материалов.' }}</p></div>
+{% endif %}

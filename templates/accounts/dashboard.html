@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Личный кабинет — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">Сообщество ФИПЛ НГУ</p>
+    <h1>Личный кабинет</h1>
+    <p>{% if member.display_name %}{{ member.display_name }} · {% endif %}{{ user.email }}</p>
+</header>
+<div class="cards">
+    {% url 'content:library' as library_url %}
+    {% if library_url and perms.content.view_article %}
+        <a class="card card-link" href="{{ library_url }}"><h2>Мои материалы</h2><p>Черновики, публикации и история редакций.</p></a>
+    {% endif %}
+    <a class="card card-link" href="{% url 'accounts:notifications' %}"><h2>Уведомления</h2><p>Непрочитанные: {{ unread_count }}</p></a>
+    {% if perms.accounts.change_profile %}
+        <a class="card card-link" href="{% url 'accounts:profile_edit' %}"><h2>Профиль</h2><p>Имя, описание, ссылки и видимость для посетителей.</p></a>
+    {% endif %}
+    {% url 'moderation:feedback' as feedback_url %}
+    {% if feedback_url and perms.moderation.add_feedbackmessage %}
+        <a class="card card-link" href="{{ feedback_url }}"><h2>Обратная связь</h2><p>Обращения в команду и ответы.</p></a>
+    {% endif %}
+    {% if user.is_staff %}<a class="card card-link" href="{% url 'admin:index' %}"><h2>Администрирование</h2><p>Управление сайтом в рамках вашей роли.</p></a>{% endif %}
+</div>
+<form class="action-row" method="post" action="{% url 'accounts:logout' %}">
+    {% csrf_token %}<button class="button button-secondary" type="submit">Выйти из аккаунта</button>
+</form>
+{% endblock %}

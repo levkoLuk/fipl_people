@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Настройки профиля — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">Личный кабинет</p>
+    <h1>Настройки профиля</h1>
+    <p>В открытом профиле посетители видят имя, описание, аватар и ссылки, помеченные как публичные. Ваш email не показывается.</p>
+</header>
+<form class="panel form-stack" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% include 'form_fields.html' %}
+    <h2>Ссылки профиля</h2>
+    {{ links.management_form }}{{ links.non_form_errors }}
+    {% for link_form in links %}
+        <fieldset class="panel form-stack">
+            <legend>{% if link_form.instance.pk %}Ссылка {{ forloop.counter }}{% else %}Добавить ссылку{% endif %}</legend>
+            {% include 'form_fields.html' with form=link_form %}
+        </fieldset>
+    {% endfor %}
+    <div class="action-row"><button class="button button-primary">Сохранить</button><a class="button button-secondary" href="{% url 'accounts:dashboard' %}">Назад</a></div>
+</form>
+{% endblock %}

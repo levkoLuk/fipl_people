@@ -4,29 +4,65 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}FIPL People{% endblock %}</title>
+    <meta name="theme-color" content="#101e40">
+    <meta name="description" content="ФИПЛХАБ — учебные материалы и сообщество студентов ФИПЛ НГУ.">
+    <title>{% block title %}ФИПЛХАБ{% endblock %}</title>
+    <link rel="icon" href="{% static 'img/mark.svg' %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
 <body>
-    <header>
-        <nav>
-            <a href="{% url 'home' %}">🏠 Главная</a>
-            <a href="{% url 'about' %}">ℹ️ О проекте</a>
-            <a href="{% url 'catalog:catalog_home' %}">📚 Каталог</a>
-            <a href="/admin/">⚙️ Админка</a>
-        </nav>
-        <form action="{% url 'catalog:search' %}" method="get" class="search-form">
-            <input type="text" name="q" placeholder="Поиск дисциплины..." value="{{ request.GET.q|default:'' }}">
-            <button type="submit">🔍</button>
-        </form>
+    {% url 'accounts:people' as people_url %}
+    {% url 'accounts:login' as login_url %}
+    {% url 'accounts:dashboard' as dashboard_url %}
+    <a class="skip-link" href="#main">К содержанию</a>
+    <header class="site-header">
+        <div class="container header-inner">
+            <a href="{% url 'home' %}" class="brand" aria-label="ФИПЛХАБ — главная">
+                <img src="{% static 'img/mark.svg' %}" alt="" width="38" height="38">
+                <span>ФИПЛ<span class="brand-accent">ХАБ</span><small>СТУДЕНТАМ ФИПЛ НГУ</small></span>
+            </a>
+            {% with route=request.resolver_match %}
+            <nav class="site-nav" aria-label="Основная навигация">
+                <a href="{% url 'catalog:catalog_home' %}"{% if route.namespace == 'catalog' and route.url_name != 'search' or route.url_name == 'detail' and route.namespace == 'content' %} aria-current="true"{% endif %}>Каталог</a>
+                {% if people_url %}<a href="{{ people_url }}"{% if route.url_name == 'people' or route.url_name == 'profile' %} aria-current="true"{% endif %}>Люди</a>{% endif %}
+                <a href="{% url 'about' %}"{% if route.url_name == 'about' %} aria-current="page"{% endif %}>О проекте</a>
+            </nav>
+            <div class="header-actions">
+                <a class="search-link" href="{% url 'catalog:search' %}"{% if route.url_name == 'search' and route.namespace == 'catalog' %} aria-current="page"{% endif %}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" stroke-linecap="round"/></svg>
+                    <span>Поиск</span>
+                </a>
+                {% if user.is_authenticated and dashboard_url %}
+                    <a class="button button-small button-secondary" href="{{ dashboard_url }}">Кабинет</a>
+                {% elif login_url %}
+                    <a class="button button-small button-secondary" href="{{ login_url }}">Войти</a>
+                {% endif %}
+            </div>
+            {% endwith %}
+        </div>
     </header>
 
-    <main>
+    <main id="main" class="container page">
+        {% if messages %}
+            <ul class="notices" aria-label="Сообщения">
+                {% for message in messages %}<li class="notice {{ message.tags }}">{{ message }}</li>{% endfor %}
+            </ul>
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
 
-    <footer>
-        <p>© 2026 FIPL People — Платформа для студентов ФИПЛ НГУ</p>
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <div>
+                <a class="footer-brand" href="{% url 'home' %}">ФИПЛХАБ</a>
+                <p>Фундаментальная и прикладная лингвистика · НГУ</p>
+            </div>
+            <nav aria-label="Ссылки в подвале">
+                <a href="{% url 'catalog:catalog_home' %}">Каталог</a>
+                <a href="{% url 'about' %}">О проекте</a>
+                {% if user.is_staff %}<a href="{% url 'admin:index' %}">Администрирование</a>{% endif %}
+            </nav>
+        </div>
     </footer>
 </body>
 </html>

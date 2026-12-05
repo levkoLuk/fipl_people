@@ -11,7 +11,8 @@ def main() -> None:
         from django.core.management import execute_from_command_line
     except ImportError as exc:  # pragma: no cover - защита от запуска вне окружения
         raise ImportError(
-
+            "Не удалось импортировать Django. Активируйте виртуальное окружение "
+            "и установите зависимости из requirements.txt."
         ) from exc
     execute_from_command_line(sys.argv)
 

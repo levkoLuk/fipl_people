@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Мои материалы — ФИПЛХАБ{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Раздел кабинета"><a href="{% url 'accounts:dashboard' %}">Кабинет</a><span aria-hidden="true">/</span><span aria-current="page">Мои материалы</span></nav>
+<header class="page-heading">
+    <p class="eyebrow">Личный кабинет</p>
+    <h1>Мои материалы</h1>
+    <p>Подготовьте материал, отправьте его на проверку и следите за статусом редакций.</p>
+    {% if perms.content.add_article %}<a class="button button-primary" href="{% url 'content:new_material' %}">Добавить материал</a>{% endif %}
+</header>
+<ul class="material-list">
+    {% for article in page_obj %}
+        <li><a class="material-row" href="{% url 'content:workspace' pk=article.pk %}">
+            <div class="material-info"><div class="material-meta"><span class="tag">{% if article.is_deleted %}Снят с публикации{% else %}{{ article.last_status_label }}{% endif %}</span></div>
+                <h3>{{ article.last_title|default:'Материал без редакций' }}</h3>
+            </div>
+            <span class="card-arrow" aria-hidden="true">↗</span>
+        </a></li>
+    {% empty %}<li class="empty-state">У вас пока нет материалов.</li>{% endfor %}
+</ul>
+{% include 'pagination.html' %}
+{% endblock %}

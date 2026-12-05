@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}История редакций — ФИПЛХАБ{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Раздел кабинета"><a href="{% url 'content:library' %}">Мои материалы</a><span aria-hidden="true">/</span><span aria-current="page">История редакций</span></nav>
+<header class="page-heading">
+    <p class="eyebrow">Материал №{{ article.pk }}</p>
+    <h1>История редакций</h1>
+    <p>Посмотрите любую редакцию или возьмите прежнюю за основу для нового черновика.</p>
+    {% if public_version %}<a class="button button-secondary" href="{% url 'content:detail' pk=article.pk %}">Открыть в каталоге ↗</a>{% endif %}
+</header>
+<ul class="material-list">
+    {% for version in page_obj %}
+        <li><a class="material-row" href="{% url 'content:revision' pk=article.pk version_id=version.pk %}">
+            <div class="material-info">
+                <div class="material-meta"><span class="tag">{{ version.get_status_display }}</span><span>Редакция {{ version.version_number }} · {{ version.created_at|date:'j E Y' }}</span></div>
+                <h3>{{ version.title }}</h3>
+            </div>
+            <span class="card-arrow" aria-hidden="true">↗</span>
+        </a></li>
+    {% empty %}<li class="empty-state">Редакций пока нет.</li>{% endfor %}
+</ul>
+{% include 'pagination.html' %}
+{% if article.is_deleted %}
+    <p class="empty-state">Материал убран из каталога. Для восстановления обратитесь к команде.</p>
+{% elif perms.content.change_article %}
+    <div class="action-row">
+        <form method="post" action="{% url 'content:remove_material' pk=article.pk %}">
+            {% csrf_token %}<button class="button button-secondary" type="submit">Убрать из каталога</button>
+        </form>
+    </div>
+{% endif %}
+{% endblock %}

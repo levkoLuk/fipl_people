@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Люди — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">Студенческое сообщество</p>
+    <h1>Люди</h1>
+    <p>Открытые профили участников ФИПЛХАБа. Здесь можно найти человека по имени или по описанию профиля.</p>
+</header>
+<form class="panel compact-search" method="get" role="search">
+    {% include 'form_fields.html' %}
+    <button class="button button-primary" type="submit">Найти</button>
+</form>
+{% if page_obj %}
+<div class="cards">
+    {% for member in page_obj %}
+        <a class="card card-link" href="{% url 'accounts:profile' pk=member.pk %}">
+            <span class="card-top">
+                {% if member.avatar %}<img class="avatar" src="{% url 'accounts:avatar' pk=member.pk %}" alt="" width="52" height="52" loading="lazy">
+                {% else %}<span class="avatar avatar-initial" aria-hidden="true">{{ member.display_name|first|upper }}</span>{% endif %}
+                <span class="card-arrow" aria-hidden="true">↗</span>
+            </span>
+            <h2>{{ member.display_name }}</h2>
+            {% if member.bio %}<p>{{ member.bio|truncatewords:22 }}</p>{% endif %}
+        </a>
+    {% endfor %}
+</div>
+{% else %}<p class="empty-state">Открытые профили не найдены.</p>{% endif %}
+{% include 'pagination.html' %}
+{% endblock %}

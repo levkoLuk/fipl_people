@@ -1,18 +1,23 @@
 {% extends "base.html" %}
 
-{% block title %}Поиск — FIPL People{% endblock %}
+{% block title %}Поиск — ФИПЛХАБ{% endblock %}
 
 {% block content %}
-<div class="hero">
-    <h1>Результаты поиска</h1>
-    {% if query %}
-    <p>По запросу: <strong>{{ query }}</strong></p>
-    {% endif %}
+<header class="page-heading">
+    <p class="eyebrow">Учебный каталог</p>
+    <h1>Поиск материалов</h1>
+    <p>Ищите по названию, тексту материала и названию дисциплины.</p>
+</header>
+<form class="filter-form panel" role="search" method="get">
+    {% for field in form %}
+        <div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+    {% endfor %}
+    <button class="button button-primary" type="submit">Найти</button>
+</form>
+<div class="section-heading">
+    <h2>Найдено: {{ page_obj.paginator.count }}</h2>
+    {% if request.GET %}<a class="text-link" href="{% url 'catalog:search' %}">Сбросить фильтры</a>{% endif %}
 </div>
-
-<div class="no-results">
-    <h2>Поиск пока не настроен</h2>
-    <p>Здесь будут отображаться результаты поиска по дисциплинам</p>
-    <p><a href="{% url 'catalog:disciplines_list' %}">Посмотреть все дисциплины</a></p>
-</div>
+{% include 'catalog/materials.html' with materials=page_obj empty_message='Материалы не найдены. Измените запрос или снимите фильтр.' %}
+{% include 'pagination.html' %}
 {% endblock %}

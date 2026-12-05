@@ -1,55 +1,36 @@
 {% extends "base.html" %}
 
-{% block title %}Дисциплина — FIPL People{% endblock %}
+{% block title %}{{ discipline.name }} — ФИПЛХАБ{% endblock %}
 
 {% block content %}
-<div class="breadcrumb">
-    <a href="{% url 'catalog:catalog_home' %}">Каталог</a> →
-    <a href="{% url 'catalog:disciplines_list' %}">Дисциплины</a> →
-    Дисциплина
-</div>
-
-<div class="hero">
-    <h1>Дисциплина</h1>
-    <p>Учебные материалы по дисциплине</p>
-</div>
-
-<h2>Разделы материалов</h2>
-<div class="sections-grid">
-    <div class="section-card">
-        <div class="icon">📖</div>
-        <h3>Лекции</h3>
-        <p>Конспекты и записи лекций</p>
-    </div>
-    <div class="section-card">
-        <div class="icon">✏️</div>
-        <h3>Семинары</h3>
-        <p>Материалы семинарских занятий</p>
-    </div>
-    <div class="section-card">
-        <div class="icon">📝</div>
-        <h3>Контрольные работы</h3>
-        <p>Варианты и решения контрольных</p>
-    </div>
-    <div class="section-card">
-        <div class="icon">🎓</div>
-        <h3>Экзамен</h3>
-        <p>Билеты, вопросы и подготовка к экзамену</p>
-    </div>
-    <div class="section-card">
-        <div class="icon">💬</div>
-        <h3>Мнение о преподавателе</h3>
-        <p>Отзывы студентов о преподавателях</p>
-    </div>
-    <div class="section-card">
-        <div class="icon">📁</div>
-        <h3>Прочее</h3>
-        <p>Дополнительные материалы</p>
-    </div>
-    <div class="section-card">
-        <div class="icon"></div>
-        <h3>Литература</h3>
-        <p>Учебники, пособия и рекомендуемая литература</p>
-    </div>
-</div>
+<nav class="breadcrumbs" aria-label="Путь по каталогу">
+    <a href="{% url 'catalog:catalog_home' %}">Каталог</a><span aria-hidden="true">/</span>
+    {% if semester %}<a href="{% url 'catalog:semester_detail' number=semester.number %}">{{ semester.name }}</a>
+    {% else %}<a href="{% url 'catalog:disciplines_list' %}">Дисциплины</a>{% endif %}
+    <span aria-hidden="true">/</span><span aria-current="page">{{ discipline.name }}</span>
+</nav>
+<header class="page-heading">
+    <p class="eyebrow">Дисциплина{% if semester %} · {{ semester.name }}{% endif %}</p>
+    <h1>{{ discipline.name }}</h1>
+    {% if discipline.description %}<p>{{ discipline.description }}</p>{% endif %}
+</header>
+{% if links|length > 1 %}
+<nav class="inline-links" aria-label="Семестры дисциплины">
+    <a href="{% url 'catalog:discipline_detail' slug=discipline.slug %}"{% if not semester %} aria-current="page"{% endif %}>Все семестры</a>
+    {% for link in links %}
+        <a href="{% url 'catalog:semester_discipline' number=link.semester.number slug=discipline.slug %}"{% if semester.pk == link.semester.pk %} aria-current="page"{% endif %}>{{ link.semester.name }}</a>
+    {% endfor %}
+</nav>
+{% endif %}
+<div class="section-heading"><h2>Учебные материалы</h2><a class="text-link" href="{% url 'catalog:search' %}?discipline={{ discipline.slug }}{% if semester %}&amp;semester={{ semester.number }}{% endif %}">Поиск по дисциплине ↗</a></div>
+{% if tabs %}
+<nav class="tabs" aria-label="Тип материала">
+    <a href="{% querystring type=None page=None %}"{% if not active_tab %} aria-current="true"{% endif %}>Все материалы <span>{{ total }}</span></a>
+    {% for tab in tabs %}
+        <a href="{% querystring type=tab.material_type__slug page=None %}"{% if tab == active_tab %} aria-current="true"{% endif %}>{{ tab.material_type__name }} <span>{{ tab.total }}</span></a>
+    {% endfor %}
+</nav>
+{% endif %}
+{% include 'catalog/materials.html' with materials=page_obj %}
+{% include 'pagination.html' %}
 {% endblock %}

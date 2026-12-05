@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Доступ ограничен — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">403</p>
+    <h1>Доступ ограничен</h1>
+    <p>У вашей учётной записи нет прав для этого действия.</p>
+    <a class="button button-primary" href="{% url 'home' %}">На главную</a>
+</header>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    {% if section %}<p class="eyebrow">{{ section }}</p>{% endif %}
+    <h1>{{ title }}</h1>
+    {% if description %}<p>{{ description }}</p>{% endif %}
+</header>
+<form class="panel form-stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
+    {% csrf_token %}
+    {% include 'form_fields.html' %}
+    <div class="action-row">
+        <button class="button button-primary" type="submit">{{ submit_label|default:'Отправить' }}</button>
+        {% if back_url %}<a class="button button-secondary" href="{{ back_url }}">Назад</a>{% endif %}
+    </div>
+</form>
+{% endblock %}

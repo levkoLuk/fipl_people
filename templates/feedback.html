@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Обратная связь — ФИПЛХАБ{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Раздел кабинета"><a href="{% url 'accounts:dashboard' %}">Кабинет</a><span aria-hidden="true">/</span><span aria-current="page">Обратная связь</span></nav>
+<header class="page-heading">
+    <p class="eyebrow">Связь с командой</p>
+    <h1>Обратная связь</h1>
+    <p>Задайте вопрос о работе ФИПЛХАБа или предложите улучшение.</p>
+</header>
+<form class="panel form-stack" method="post">
+    {% csrf_token %}
+    {% include 'form_fields.html' %}
+    <div class="action-row"><button class="button button-primary" type="submit">Отправить обращение</button></div>
+</form>
+<section class="page-section" aria-labelledby="feedback-list-title">
+    <div class="section-heading"><h2 id="feedback-list-title">Мои обращения</h2></div>
+    <ul class="material-list">
+        {% for entry in page_obj %}
+            <li class="panel prose">
+                <div class="material-meta"><span class="tag">{{ entry.get_status_display }}</span><time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:'j E Y' }}</time></div>
+                <h3>{{ entry.subject }}</h3>
+                {{ entry.message|linebreaks }}
+                {% if entry.answered_at and entry.response %}<h3>Ответ команды</h3>{{ entry.response|linebreaks }}{% endif %}
+            </li>
+        {% empty %}<li class="empty-state">У вас пока нет обращений.</li>{% endfor %}
+    </ul>
+    {% include 'pagination.html' %}
+</section>
+{% endblock %}

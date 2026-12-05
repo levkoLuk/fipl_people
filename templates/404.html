@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Страница не найдена — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">404 · ФИПЛХАБ</p>
+    <h1>Страница не найдена</h1>
+    <p>Проверьте адрес или найдите нужный материал в учебном каталоге.</p>
+    <a class="button button-primary" href="{% url 'catalog:catalog_home' %}">Открыть каталог</a>
+</header>
+{% endblock %}

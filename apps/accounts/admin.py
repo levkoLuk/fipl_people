@@ -24,7 +24,7 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
 
-from apps.accounts.forms import SUPERUSER_ONLY_FIELDS, UserCreationForm, UserUpdateForm
+from apps.accounts.forms import DomainUserCreationForm, UserCreationForm, UserUpdateForm
 from apps.accounts.models import ExternalAccount, Profile, ProfileLink, User
 from apps.accounts.roles import ROLE_ADMIN, ROLE_MODERATOR, ROLE_NAMES, ROLE_USER
 from apps.notifications.models import AuditLog
@@ -149,6 +149,8 @@ class UserAdmin(DjangoUserAdmin):
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         """Передаёт форму действующее лицо, чтобы она убрала недоступные поля."""
+        if obj is None and not request.user.is_superuser:
+            kwargs["form"] = DomainUserCreationForm
         base_form = super().get_form(request, obj, change=change, **kwargs)
         actor = request.user
 
@@ -167,8 +169,10 @@ class UserAdmin(DjangoUserAdmin):
         """
         if request.user.is_superuser:
             return super().get_fieldsets(request, obj)
+        if obj is None:
+            return ((None, {"fields": ("email",)}),)
 
-        editing_other_user = obj is not None and obj.pk != request.user.pk
+        editing_other_user = obj.pk != request.user.pk
         account_fields = ["email"]
         if not editing_other_user:
             account_fields.append("password")

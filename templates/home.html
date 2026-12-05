@@ -1,25 +1,50 @@
 {% extends "base.html" %}
 
-{% block title %}Главная — FIPL People{% endblock %}
+{% block title %}ФИПЛХАБ — учебная база ФИПЛ НГУ{% endblock %}
 
 {% block content %}
-<div class="hero">
-    <h1>Добро пожаловать на FIPL People!</h1>
-    <p>Платформа для студентов направления Фундаментальная и Прикладная лингвистика НГУ</p>
-</div>
+<section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+        <p class="eyebrow"><span class="status-dot"></span> База знаний · ФИПЛ НГУ</p>
+        <h1 id="hero-title">Учебные материалы <em>ФИПЛ в одном месте</em></h1>
+        <p class="hero-description">Конспекты, задания и литература по фундаментальной и прикладной лингвистике. Выберите семестр или найдите материал по названию и тексту.</p>
+        <form class="hero-search" action="{% url 'catalog:search' %}" method="get" role="search">
+            <label class="visually-hidden" for="home-q">Поиск учебных материалов</label>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" stroke-linecap="round"/></svg>
+            <input type="search" id="home-q" name="q" maxlength="120" placeholder="Например, фонема или Python">
+            <button class="button button-primary" type="submit">Найти</button>
+        </form>
+        <a class="hero-link" href="{% url 'catalog:catalog_home' %}">Перейти в каталог <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="hero-guide" aria-label="Как устроен каталог">
+        <div class="guide-heading"><span>КАТАЛОГ МАТЕРИАЛОВ</span><span aria-hidden="true">[ ФИПЛ ]</span></div>
+        <ol>
+            <li><span class="guide-number" aria-hidden="true">01</span><div><strong>Семестр</strong><small>Выберите период обучения</small></div></li>
+            <li><span class="guide-number" aria-hidden="true">02</span><div><strong>Дисциплина</strong><small>Откройте нужный предмет</small></div></li>
+            <li><span class="guide-number" aria-hidden="true">03</span><div><strong>Материал</strong><small>Читайте и скачивайте без входа</small></div></li>
+        </ol>
+    </div>
+</section>
 
-<div class="cards">
-    <div class="card">
-        <h3>📚 Учебные материалы</h3>
-        <p>Семинары, контрольные, экзамен и прочее ФИПЛ</p>
+<dl class="catalog-stats" aria-label="Сейчас в каталоге">
+    <div><dt>Семестры</dt><dd>{{ semester_count }}</dd></div>
+    <div><dt>Дисциплины</dt><dd>{{ discipline_count }}</dd></div>
+    <div><dt>Материалы</dt><dd>{{ material_count }}</dd></div>
+</dl>
+
+<section class="page-section" aria-labelledby="semesters-title">
+    <div class="section-heading">
+        <div><p class="eyebrow">Учебный каталог</p><h2 id="semesters-title">Материалы по семестрам</h2></div>
+        <a class="text-link" href="{% url 'catalog:disciplines_list' %}">Все дисциплины <span aria-hidden="true">↗</span></a>
     </div>
-    <div class="card">
-        <h3>👥 Сообщество</h3>
-        <p>Не знаю еще что там будет </p>
-    </div>
-    <div class="card">
-        <h3>📝 Литература</h3>
-        <p>Учебники, методички, доп.статьи</p>
-    </div>
-</div>
+    {% include 'catalog/semesters.html' %}
+    {% if semester_count > 4 %}<p class="section-link"><a href="{% url 'catalog:catalog_home' %}">Все семестры →</a></p>{% endif %}
+</section>
+
+{% if recent_materials %}
+<section class="page-section" aria-labelledby="recent-title">
+    <div class="section-heading"><div><p class="eyebrow">Из каталога</p><h2 id="recent-title">Недавно добавлено</h2></div></div>
+    {% include 'catalog/materials.html' with materials=recent_materials %}
+</section>
+{% endif %}
 {% endblock %}

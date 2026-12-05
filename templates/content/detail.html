@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ version.title }} — ФИПЛХАБ{% endblock %}
+
+{% block content %}
+{% with link=version.semester_discipline %}
+<nav class="breadcrumbs" aria-label="Путь по каталогу">
+    <a href="{% url 'catalog:catalog_home' %}">Каталог</a><span aria-hidden="true">/</span>
+    <a href="{% url 'catalog:semester_detail' number=link.semester.number %}">{{ link.semester.name }}</a><span aria-hidden="true">/</span>
+    <a href="{% url 'catalog:semester_discipline' number=link.semester.number slug=link.discipline.slug %}">{{ link.discipline.name }}</a>
+</nav>
+<header class="page-heading">
+    <p class="eyebrow">{{ version.material_type.name }} · {{ link.discipline.name }}</p>
+    <h1>{{ version.title }}</h1>
+    <p class="material-meta">Редакция {{ version.version_number }} · Опубликовано {{ version.published_at|date:'j E Y' }}</p>
+</header>
+{% endwith %}
+
+<div class="detail-layout">
+    <article class="panel prose" aria-label="Текст материала">
+        <h2>Содержание</h2>
+        {% if version.content %}{{ version.content|urlize|linebreaks }}{% else %}<p>Материал доступен во вложениях.</p>{% endif %}
+    </article>
+    <aside class="panel attachments" aria-labelledby="attachments-title">
+        <h2 id="attachments-title">Вложения</h2>
+        {% if attachments %}
+            <ul class="attachment-list">
+                {% for attachment in attachments %}
+                    <li>
+                        <a class="attachment" href="{% url 'content:download' pk=version.article_id file_id=attachment.pk %}" download>
+                            <span><strong>{{ attachment.original_name }}</strong><small>{{ attachment.size_bytes|filesizeformat }}</small></span>
+                            <span class="card-arrow" aria-hidden="true">↓</span>
+                        </a>
+                    </li>
+                {% endfor %}
+            </ul>
+            <p class="muted">Нажмите на файл, чтобы скачать.</p>
+        {% else %}
+            <p class="muted">К этому материалу не прикреплены файлы.</p>
+        {% endif %}
+    </aside>
+</div>
+
+<section class="page-section" id="comments" aria-labelledby="comments-title">
+    <div class="section-heading">
+        <h2 id="comments-title">Комментарии</h2>
+        {% if perms.moderation.add_report %}<a class="text-link" href="{% url 'moderation:report_material' pk=version.article_id %}">Пожаловаться на материал</a>{% endif %}
+    </div>
+    {% for comment in comments %}
+        <article class="panel comment" id="comment-{{ comment.pk }}">
+            <div class="material-meta">
+                {% with member=comment.author.profile %}
+                    {% if member.is_public and member.display_name %}<a class="text-link" href="{% url 'accounts:profile' pk=member.pk %}">{{ member.display_name }}</a>
+                    {% else %}<strong>Участник ФИПЛХАБа</strong>{% endif %}
+                {% endwith %}
+                <time datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:'j E Y' }}</time>
+                {% if comment.parent.status == 'published' and comment.parent.author.is_active %}<a href="#comment-{{ comment.parent_id }}">Ответ на комментарий</a>{% endif %}
+            </div>
+            {{ comment.content|linebreaks }}
+            <div class="material-meta">
+                {% if perms.content.add_comment %}<a href="{% url 'content:comment_reply' pk=version.article_id parent_id=comment.pk %}">Ответить</a>{% endif %}
+                {% if perms.moderation.add_report %}<a href="{% url 'moderation:report_comment' pk=version.article_id comment_id=comment.pk %}">Пожаловаться</a>{% endif %}
+            </div>
+        </article>
+    {% empty %}<p class="empty-state">Пока нет опубликованных комментариев.</p>{% endfor %}
+    <div class="action-row">
+        {% url 'content:comment_create' pk=version.article_id as comment_url %}
+        {% if perms.content.add_comment %}<a class="button button-primary" href="{{ comment_url }}">Оставить комментарий</a>
+        {% elif not user.is_authenticated %}<a class="button button-secondary" href="{% url 'accounts:login' %}?next={{ comment_url|urlencode }}">Войти, чтобы оставить комментарий</a>{% endif %}
+    </div>
+</section>
+{% endblock %}

@@ -10,6 +10,7 @@
 """
 
 import os
+import re
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -122,7 +123,7 @@ elif DB_ENGINE in {"postgresql", "postgres", "psql"}:
             "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
             "PORT": os.getenv("POSTGRES_PORT", "5432"),
             "CONN_MAX_AGE": int(os.getenv("POSTGRES_CONN_MAX_AGE", "60")),
-            "OPTIONS": {},
+            "OPTIONS": {"connect_timeout": 3},
             "TEST": {"NAME": os.getenv("POSTGRES_TEST_DB", "test_fiplpeople")},
         }
     }
@@ -176,6 +177,52 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 MEDIA_URL = "media/"
 MEDIA_ROOT = Path(os.getenv("DJANGO_MEDIA_ROOT", str(BASE_DIR / "media")))
+
+MEDIA_STORAGE = os.getenv("DJANGO_MEDIA_STORAGE", "local" if DEBUG else "").strip().lower()
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+if MEDIA_STORAGE == "yandex":
+    from botocore.config import Config
+
+    media_options = {
+        "bucket_name": "YANDEX_STORAGE_BUCKET",
+        "access_key": "YANDEX_STORAGE_ACCESS_KEY_ID",
+        "secret_key": "YANDEX_STORAGE_SECRET_ACCESS_KEY",
+    }
+    options = {key: os.getenv(env, "").strip() for key, env in media_options.items()}
+    if missing := [env for key, env in media_options.items() if not options[key]]:
+        raise ImproperlyConfigured("Missing Yandex media settings: " + ", ".join(missing))
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", options["bucket_name"]):
+        raise ImproperlyConfigured("YANDEX_STORAGE_BUCKET must be a bucket name, not a URL or path.")
+    region = os.getenv("YANDEX_STORAGE_REGION", "ru-central1").strip()
+    if not region:
+        raise ImproperlyConfigured("YANDEX_STORAGE_REGION must not be empty.")
+    STORAGES["default"] = {
+        "BACKEND": "config.media.YandexMediaStorage",
+        "OPTIONS": {
+            **options,
+            "endpoint_url": "https://storage.yandexcloud.net",
+            "region_name": region,
+            "signature_version": "s3v4",
+            "addressing_style": "path",
+            "client_config": Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
+            "default_acl": None,
+            "file_overwrite": False,
+            "location": "",
+            "object_parameters": {"CacheControl": "private, no-store"},
+            "querystring_auth": True,
+            "querystring_expire": 60,
+        },
+    }
+elif MEDIA_STORAGE != "local":
+    raise ImproperlyConfigured("DJANGO_MEDIA_STORAGE must be 'local' or 'yandex'.")
 
 # Учебные материалы (PDF, DOCX, ZIP, DJVU) могут быть крупными: файлы
 # целиком уходят в файловое хранилище, в БД остаются только метаданные.

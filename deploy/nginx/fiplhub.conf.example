@@ -1,0 +1,70 @@
+# Replace __PUBLIC_HOST__ everywhere. Enable only after certificate issuance.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __PUBLIC_HOST__;
+    access_log /var/log/nginx/fiplhub-access.log fiplhub_safe;
+    error_log /dev/null crit;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+        default_type text/plain;
+        try_files $uri =404;
+        limit_except GET { deny all; }
+        access_log off;
+    }
+
+    location / { return 308 https://__PUBLIC_HOST__$request_uri; }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name __PUBLIC_HOST__;
+    ssl_certificate /etc/letsencrypt/live/__PUBLIC_HOST__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__PUBLIC_HOST__/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:FiplhubTLS:10m;
+    ssl_session_tickets off;
+
+    access_log /var/log/nginx/fiplhub-access.log fiplhub_safe;
+    error_log /dev/null crit;
+    server_tokens off;
+    client_max_body_size 512m;
+    client_body_timeout 120s;
+    send_timeout 300s;
+
+    location = /media { return 404; }
+    location ^~ /media/ { return 404; }
+
+    location = /_ops/ready/ {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        include /etc/nginx/snippets/fiplhub-proxy.conf;
+        add_header Cache-Control "no-store" always;
+        access_log off;
+    }
+    location ^~ /_ops/ { return 404; }
+
+    location /static/ {
+        alias /srv/fiplhub/current/staticfiles/;
+        disable_symlinks on from=/srv/fiplhub/current/staticfiles/;
+        autoindex off;
+        open_file_cache off;
+        expires 5m;
+        limit_except GET { deny all; }
+    }
+
+    location ~ (^|/)\. { return 404; }
+    location / {
+        include /etc/nginx/snippets/fiplhub-proxy.conf;
+    }
+
+    error_page 502 503 504 =503 @maintenance;
+    location @maintenance {
+        add_header Cache-Control "no-store" always;
+        add_header Retry-After 60 always;
+        return 503;
+    }
+}

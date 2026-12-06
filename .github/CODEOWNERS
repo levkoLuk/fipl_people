@@ -1,0 +1,8 @@
+# Repository owner inferred from origin. Confirm write access and review ownership
+# in GitHub before enabling required code-owner review on protected main.
+/.github/                  @levkoLuk
+/deploy/                   @levkoLuk
+/requirements-prod.lock    @levkoLuk
+/requirements.txt          @levkoLuk
+/config/health.py          @levkoLuk
+/README.md                 @levkoLuk

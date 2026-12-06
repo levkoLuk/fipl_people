@@ -131,6 +131,9 @@ class UserUpdateForm(EmailUniquenessMixin, UserChangeForm):
 class AvatarInput(forms.ClearableFileInput):
     template_name = "accounts/avatar_input.html"
 
+    def is_initial(self, value):
+        return bool(getattr(value, "name", None))
+
 
 class ProfileForm(forms.ModelForm):
     bio = forms.CharField(

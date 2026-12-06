@@ -15,7 +15,7 @@ def validate_attachment_size(file_obj) -> None:
     вызывать ``full_clean()``.
     """
     limit = getattr(settings, "MAX_ATTACHMENT_SIZE_BYTES", None)
-    if not limit:
+    if not limit or getattr(file_obj, "_committed", False):
         return
     size = getattr(file_obj, "size", None)
     if size is None:

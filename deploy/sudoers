@@ -1,0 +1,8 @@
+# Install as /etc/sudoers.d/fiplhub using visudo -cf before enabling.
+# The executable and all parent directories must be root-owned and non-writable
+# by fipl-deploy/fiplhub. The isolated Python shebang blocks import injection.
+Defaults:fipl-deploy env_reset
+Defaults:fipl-deploy secure_path=/usr/sbin:/usr/bin:/sbin:/bin
+Defaults:fipl-ci env_reset
+fipl-deploy ALL=(root) NOPASSWD: /usr/local/sbin/fiplhub-control restart-app, /usr/local/sbin/fiplhub-control stop-app
+fipl-ci ALL=(root) NOPASSWD: /usr/local/sbin/fiplhub-control deploy *

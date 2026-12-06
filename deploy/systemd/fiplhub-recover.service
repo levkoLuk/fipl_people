@@ -1,0 +1,21 @@
+[Unit]
+Description=Recover interrupted FIPLHub deployment before application startup
+After=local-fs.target
+Before=fiplhub.service nginx.service
+
+[Service]
+Type=oneshot
+User=fipl-deploy
+Group=fipl-deploy
+ExecStart=/usr/bin/python3.12 -I /usr/local/lib/fiplhub/transaction.py recover --boot
+UMask=0077
+RemainAfterExit=yes
+TimeoutStartSec=120s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/fiplhub /var/lib/fiplhub-deploy
+
+[Install]
+WantedBy=multi-user.target

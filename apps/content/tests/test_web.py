@@ -84,7 +84,13 @@ class HubWebTests(TestCase):
             self.assertContains(check, private)
             self.assertNotContains(check, 'name="_save"')
             self.assertEqual(b"".join(moderator.get(private).streaming_content), b"lecture")
+            self.assertEqual(other.post(reverse("admin:content_articleversion_changelist"), {
+                "action": "publish_selected", ACTION_CHECKBOX_NAME: [version.pk],
+            }).status_code, 302)  # Non-staff is sent to the Admin login.
+            version.refresh_from_db()
+            self.assertEqual(version.status, ArticleVersion.Status.PENDING)
             self.moderate("admin:content_articleversion_changelist", version.pk, "publish_selected")
+            self.assertTrue(self.author.notifications.filter(type=Notification.Type.ARTICLE_PUBLISHED).exists())
 
             detail = reverse("content:detail", args=[article.pk])
             self.assertContains(guest.get(detail), payload["title"])

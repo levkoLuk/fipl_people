@@ -1,8 +1,9 @@
 """Настройка панели администратора для материалов и комментариев."""
 
+from django import forms
 from django.contrib import admin, messages
-from django.db import transaction
-from django.db.models import Prefetch
+from django.db import router, transaction
+from django.db.models import FileField, Prefetch
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
@@ -20,6 +21,7 @@ from apps.content.services import (
 from apps.moderation.models import ModerationEvent
 from apps.notifications.models import AuditLog
 from apps.notifications.services import record_audit
+from config.media import MediaAdminMixin, retire_media, store_upload
 
 
 class ModeratedContentAdmin(admin.ModelAdmin):
@@ -396,7 +398,8 @@ class ArticleVersionAdmin(ModeratedContentAdmin):
 
 
 @admin.register(FileAttachment)
-class FileAttachmentAdmin(ModeratedContentAdmin):
+class FileAttachmentAdmin(MediaAdminMixin, ModeratedContentAdmin):
+    formfield_overrides = {FileField: {"widget": forms.FileInput}}
     list_display = (
         "original_name",
         "version",
@@ -415,6 +418,27 @@ class FileAttachmentAdmin(ModeratedContentAdmin):
         if obj and not request.user.is_superuser:
             return ("version", "original_name", attachment_link, "mime_type", "size_bytes", "uploaded_by", "created_at")
         return super().get_fields(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        using = router.db_for_write(FileAttachment)
+        attachments = FileAttachment.objects.using(using)
+        article_ids = {obj.version.article_id}
+        if change:
+            article_ids.add(attachments.values_list("version__article_id", flat=True).get(pk=obj.pk))
+        list(Article.objects.using(using).filter(pk__in=article_ids).order_by("pk").select_for_update())
+        previous = attachments.select_for_update().get(pk=obj.pk) if change else None
+        if not obj.file._committed:
+            upload = obj.file.file
+            obj.size_bytes = upload.size
+            obj.mime_type = ""
+            store_upload(obj.file, upload, request.stored_media)
+        elif previous:
+            obj.file = previous.file.name
+            obj.size_bytes = previous.size_bytes
+            obj.mime_type = previous.mime_type
+        super().save_model(request, obj, form, change)
+        if previous and previous.file.name != obj.file.name:
+            retire_media(FileAttachment, "file", previous.file, using)
 
     @admin.display(description="размер")
     def size_display(self, obj: FileAttachment) -> str:

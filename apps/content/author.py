@@ -1,7 +1,5 @@
 """Личный кабинет автора: черновики, отправка на проверку и история."""
 
-import logging
-
 from django.contrib import admin, messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ValidationError
@@ -17,8 +15,7 @@ from apps.content.forms import AuthorVersionForm, SubmitForReviewForm
 from apps.content.models import Article, ArticleVersion, FileAttachment
 from apps.content.services import InvalidStatusTransition, create_draft_version, submit_for_review
 from apps.content.views import serve_attachment
-
-logger = logging.getLogger(__name__)
+from config.media import MediaWriteError, delete_media, store_upload
 
 
 @login_required
@@ -65,7 +62,7 @@ def private_download(request, pk, version_id, file_id):
     attachments = FileAttachment.objects.filter(version_id=version_id, version__article_id=pk)
     if not admin.site.has_permission(request):
         attachments = attachments.filter(version__article__author=request.user)
-    return serve_attachment(get_object_or_404(attachments, pk=file_id))
+    return serve_attachment(request, get_object_or_404(attachments, pk=file_id))
 
 
 @login_required
@@ -99,9 +96,8 @@ def _edit_material(request, source=None):
             form.add_error(None, exc)
         except InvalidStatusTransition as exc:
             form.add_error(None, str(exc))
-        except OSError:
-            logger.exception("Не удалось сохранить вложение редакции")
-            form.add_error(None, "Не удалось сохранить файл. Проверьте имя файла и попробуйте ещё раз.")
+        except MediaWriteError as exc:
+            form.add_error(None, str(exc))
         else:
             messages.success(request, "Черновик сохранён. Теперь его можно отправить на проверку.")
             return redirect("content:revision", version.article_id, version.pk)
@@ -127,18 +123,16 @@ def _save_draft(author, source, data):
         with transaction.atomic():
             version = _save_version(author, source, data)
             for upload in data["uploads"]:
-                attachment = FileAttachment(version=version, uploaded_by=author, original_name=upload.name)
-                attachment.file.save(upload.name, upload, save=False)
-                stored.append((attachment.file.storage, attachment.file.name))
+                attachment = FileAttachment(
+                    version=version, uploaded_by=author, original_name=upload.name, size_bytes=upload.size,
+                )
+                store_upload(attachment.file, upload, stored)
                 attachment.save()
             if not version.content and not version.attachments.exists():
                 raise ValidationError("Добавьте текст, ссылку или хотя бы один файл.")
     except Exception:
         for storage, name in stored:
-            try:
-                storage.delete(name)
-            except OSError:
-                logger.exception("Не удалось удалить файл после отката создания редакции")
+            delete_media(storage, name)
         raise
     return version
 

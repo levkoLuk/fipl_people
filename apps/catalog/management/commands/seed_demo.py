@@ -61,7 +61,11 @@ class Command(BaseCommand):
     help = "Добавляет демонстрационный семестр с текстовыми вложениями в локальную SQLite."
 
     def handle(self, *args, **options):
-        if not settings.DEBUG or settings.DATABASES["default"]["ENGINE"] != "django.db.backends.sqlite3":
+        if (
+            not settings.DEBUG
+            or settings.DATABASES["default"]["ENGINE"] != "django.db.backends.sqlite3"
+            or settings.MEDIA_STORAGE != "local"
+        ):
             raise CommandError("Демоданные можно загрузить только в локальную SQLite при DJANGO_DEBUG=true.")
 
         slugs = {kind for _, _, _, examples in DISCIPLINES for kind, _, _ in examples}

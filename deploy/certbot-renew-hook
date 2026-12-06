@@ -1,0 +1,7 @@
+#!/bin/sh
+# Root-owned Certbot deploy hook; no release code or environment is sourced.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+/usr/sbin/nginx -t
+/usr/bin/systemctl reload nginx.service

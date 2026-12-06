@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from apps.accounts.forms import ProfileForm, ProfileLinkFormSet
 from apps.accounts.models import Profile
 from apps.catalog.search import match_text
+from config.media import MediaWriteError, delete_media, deliver_media, retire_media, store_upload
 
 
 class PeopleSearchForm(forms.Form):
@@ -54,34 +55,49 @@ def avatar(request, pk):
     content_type = image_types.get(Path(image.name).suffix.lower()) if image else None
     if not content_type:
         raise Http404
-    try:
-        return FileResponse(image.open("rb"), content_type=content_type)
-    except FileNotFoundError as exc:
-        raise Http404 from exc
+    return deliver_media(request, image, content_type=content_type)
 
 
 @login_required
 @permission_required("accounts.change_profile", raise_exception=True)
 @require_http_methods(["GET", "HEAD", "POST"])
-@transaction.atomic
 def profile_edit(request):
     post = request.method == "POST"
     profiles = Profile.objects.filter(user=request.user)
-    if post:
-        member, _ = profiles.select_for_update().get_or_create(user=request.user)
+    if not post:
+        try:
+            member = profiles.get()
+        except Profile.DoesNotExist:
+            member = Profile(user=request.user)
+        form = ProfileForm(instance=member)
+        links = ProfileLinkFormSet(instance=member)
     else:
-        member = profiles.first() or Profile(user=request.user)
-    data = request.POST if post else None
-    old_avatar = member.avatar
-    form = ProfileForm(data, request.FILES if post else None, instance=member)
-    links = ProfileLinkFormSet(data, instance=member)
-    if post and form.is_valid() and links.is_valid():
-        links.instance = form.save()
-        links.save()
-        if old_avatar and old_avatar.name != member.avatar.name:
-            transaction.on_commit(lambda: old_avatar.storage.delete(old_avatar.name), robust=True)
-        messages.success(request, "Профиль сохранён.")
-        return redirect("accounts:dashboard")
+        stored = []
+        try:
+            with transaction.atomic():
+                member, _ = profiles.select_for_update().get_or_create(user=request.user)
+                old_avatar = member.avatar
+                form = ProfileForm(request.POST, request.FILES, instance=member)
+                links = ProfileLinkFormSet(request.POST, instance=member)
+                saved = form.is_valid() and links.is_valid()
+                if saved:
+                    upload = request.FILES.get("avatar")
+                    if upload:
+                        store_upload(member.avatar, upload, stored)
+                    links.instance = form.save()
+                    links.save()
+                    if old_avatar.name != member.avatar.name:
+                        retire_media(Profile, "avatar", old_avatar, member._state.db)
+        except Exception as exc:
+            for storage, name in stored:
+                delete_media(storage, name)
+            if not isinstance(exc, MediaWriteError):
+                raise
+            form.add_error("avatar", str(exc))
+        else:
+            if saved:
+                messages.success(request, "Профиль сохранён.")
+                return redirect("accounts:dashboard")
     return render(request, "accounts/profile_edit.html", {"form": form, "links": links})
 
 

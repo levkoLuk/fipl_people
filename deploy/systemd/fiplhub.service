@@ -1,0 +1,33 @@
+[Unit]
+Description=FIPLHub Gunicorn application
+Requires=fiplhub-recover.service
+After=network-online.target postgresql.service fiplhub-recover.service
+Wants=network-online.target
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=fiplhub
+Group=fiplhub
+EnvironmentFile=/etc/fiplhub/app.env
+ExecStart=/usr/bin/python3.12 -I /usr/local/lib/fiplhub/runtime.py
+Restart=on-failure
+RestartSec=3s
+TimeoutStartSec=45s
+TimeoutStopSec=40s
+KillMode=mixed
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/srv/fiplhub
+ReadWritePaths=/var/lib/fiplhub
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

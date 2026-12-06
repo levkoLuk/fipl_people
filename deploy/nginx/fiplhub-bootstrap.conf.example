@@ -1,0 +1,24 @@
+# Install only this HTTP vhost until the first certificate has been issued.
+# Replace every __PUBLIC_HOST__ with the VM's public DNS hostname.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __PUBLIC_HOST__;
+
+    access_log /var/log/nginx/fiplhub-access.log fiplhub_safe;
+    # nginx error messages can contain full request targets, including secrets.
+    error_log /dev/null crit;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+        default_type text/plain;
+        try_files $uri =404;
+        limit_except GET { deny all; }
+        access_log off;
+    }
+
+    location / {
+        add_header Retry-After 60 always;
+        return 503;
+    }
+}

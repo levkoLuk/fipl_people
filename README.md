@@ -28,6 +28,7 @@ $env:DJANGO_DEBUG = 'true'
 $env:DJANGO_ALLOWED_HOSTS = '127.0.0.1,localhost'
 $env:DJANGO_DB_ENGINE = 'sqlite'
 $env:DJANGO_DB_NAME = Join-Path $PWD.Path '.tmp/demo/db.sqlite3'
+$env:DJANGO_MEDIA_STORAGE = 'local'
 $env:DJANGO_MEDIA_ROOT = Join-Path $PWD.Path '.tmp/demo/media'
 & $python manage.py migrate --noinput
 & $python manage.py init_roles
@@ -141,7 +142,10 @@ cp .env.example .env    # Windows: copy .env.example .env
 | `DJANGO_ALLOWED_HOSTS` | список хостов через запятую | `localhost,127.0.0.1` |
 | `DJANGO_DB_ENGINE` | `postgresql` или `sqlite` | `postgresql` |
 | `DJANGO_DB_NAME` | путь к базе SQLite | `<проект>/db.sqlite3` |
+| `DJANGO_MEDIA_STORAGE` | `local` для демо и тестов, `yandex` для staging и production | `local` при `DJANGO_DEBUG=true`, иначе требуется явно |
 | `DJANGO_MEDIA_ROOT` | каталог аватаров и вложений | `<проект>/media` |
+| `YANDEX_STORAGE_BUCKET`, `YANDEX_STORAGE_ACCESS_KEY_ID`, `YANDEX_STORAGE_SECRET_ACCESS_KEY` | бакет и ключи сервисного аккаунта | обязательны в режиме `yandex` |
+| `YANDEX_STORAGE_REGION` | регион подписи SigV4 | `ru-central1` |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | подключение к PostgreSQL | `fiplpeople`, `fiplpeople`, пусто, `127.0.0.1`, `5432` |
 | `POSTGRES_SSLMODE` | режим SSL | `prefer` |
 | `MAX_ATTACHMENT_SIZE_BYTES` | предел размера файла | 209715200 |
@@ -203,7 +207,7 @@ python manage.py migrate                      # применить миграц�
 python manage.py init_roles                   # синхронизировать роли и права
 python manage.py createsuperuser              # администратор для входа в панель
 python manage.py test                         # автотесты (PostgreSQL)
-DJANGO_DB_ENGINE=sqlite python manage.py test # автотесты на SQLite
+DJANGO_MEDIA_STORAGE=local DJANGO_DB_ENGINE=sqlite python manage.py test # автотесты на SQLite
 python tools/verify_diagrams.py               # сверить ER-диаграммы с моделями
 ```
 
@@ -266,7 +270,7 @@ cd fipl_people
 разрешены для этой сети.
 
 **Один общий каталог и очередь модерации.** Разверните сайт на одном хосте с
-HTTPS и общей PostgreSQL, с постоянным каталогом для загруженных файлов
+HTTPS, общей PostgreSQL и приватным бакетом для загруженных файлов
 (см. следующий раздел). Отправьте коллегам ссылку `https://<домен>/admin/`.
 Для каждого сотрудника суперпользователь создаёт отдельную запись с паролем
 или использует запись после её первого входа через Google. В разделе
@@ -276,15 +280,350 @@ HTTPS и общей PostgreSQL, с постоянным каталогом дл�
 
 ## Подготовка рабочей версии к сдаче
 
-* Для одного полного семестра соберите список дисциплин и исходные файлы или
-  выгрузку обсуждений Хаба. Создайте семестр, дисциплины и связи между ними в
-  `/admin/`. Загрузите материалы через «Мои материалы», распределите их по
-  типам и опубликуйте. Проверьте полноту по исходному списку и скачивание у гостя.
-* На рабочем сервере используйте чистую PostgreSQL и отдельный `DJANGO_MEDIA_ROOT`.
-  Задайте `DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY`, рабочие `DJANGO_ALLOWED_HOSTS`,
-  `DJANGO_CSRF_TRUSTED_ORIGINS` (с `https://`) и данные Google. Выполните `migrate`,
-  `init_roles`, `collectstatic --noinput` и `check --deploy`.
-* Запускайте `config.wsgi:application` через WSGI-сервер за HTTPS-прокси. Прокси
-  должен выставлять `X-Forwarded-Proto` и раздавать собранную статику; файлы из
-  `DJANGO_MEDIA_ROOT` доступны через маршруты Django с проверкой прав. Проверяйте
-  восстановление базы и вложений из резервных копий.
+### VM и приватный бакет
+
+На staging и production используйте PostgreSQL 16 (для новой установки —
+чистую БД), `DJANGO_DEBUG=false`, `DJANGO_MEDIA_STORAGE=yandex`, стойкий
+`DJANGO_SECRET_KEY`, рабочие `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`
+(с `https://`) и данные Google. Зарегистрируйте точный callback
+`https://<домен>/account/google/callback/`. Для каждого окружения создайте
+отдельный приватный бакет в Yandex Object Storage. Отключите публичное чтение,
+листинг и чтение настроек бакета. Сервисному аккаунту дайте доступ только к
+своему бакету: чтение и проверка метаданных объектов, запись (включая multipart),
+отмена незавершённых multipart-загрузок и удаление объектов. Не давайте
+приложению права менять ACL и политики бакета или удалять старые версии.
+Ключи передавайте через защищённое окружение службы VM, не через Git или браузер.
+
+```bash
+python manage.py migrate --noinput
+python manage.py init_roles
+python manage.py collectstatic --noinput
+python manage.py check --deploy --fail-level WARNING
+```
+
+Запускайте `config.wsgi:application` через WSGI-сервер за HTTPS-прокси. Прокси
+должен заменять входящий `X-Forwarded-Proto` своим значением и раздавать только
+собранную статику, не `/media/`. Django принимает файлы, а после авторизации
+запроса на скачивание возвращает ссылку на объект с TTL 60 секунд. Кто получил
+ссылку, может использовать её до истечения срока даже после изменения видимости.
+Не записывайте `Location`, строки запроса Object Storage, тела запросов и секреты
+в логи приложения или прокси; отключите отладочные логи SDK и кеширование
+ответов маршрутов скачивания.
+
+Для nginx задайте, например, `client_max_body_size 512m` (лимит **всего**
+multipart-запроса, включая поля формы и служебные данные), `client_body_timeout
+120s` и `proxy_read_timeout 300s`. Настройте таймаут WSGI-воркера не меньше
+времени обработки большой загрузки и передачи в бакет. Проверьте под нагрузкой
+и скорректируйте размеры и таймауты. Django ограничивает отдельное вложение до
+200 МиБ, аватар до 5 МиБ. `FILE_UPLOAD_MAX_MEMORY_SIZE` определяет переход на
+временный файл, а `DATA_UPLOAD_MAX_MEMORY_SIZE` не ограничивает сумму файлов.
+Оставьте место для одновременно буферизуемых тел на прокси и для временных
+файлов Django: при включённой буферизации это до двух копий запроса на VM,
+умноженных на число одновременных загрузок.
+
+### Перенос и восстановление
+
+Включите версионирование и настройте срок хранения старых версий и удаление
+незавершённых multipart-загрузок. Делайте резервные копии БД и проверяйте
+восстановление БД вместе с версией набора объектов того же момента времени.
+Сверяйте бакет и БД на предмет объектов без ссылок после ошибок записи или
+очистки; удаляйте их только после проверки и вне окна активных загрузок.
+
+Для чистой БД перенос не нужен, демонстрационные файлы не переносите. Для
+существующих данных текущей схемы остановите запись, выгрузите уникальные
+непустые `FileAttachment.file` и `Profile.avatar` и скопируйте файлы из
+`MEDIA_ROOT` под **теми же ключами**. Сверьте наличие и содержимое независимым
+SHA-256 локальных и скачанных байтов (multipart ETag не является контрольной
+суммой файла). Устраните расхождения до переключения и сохраните исходные файлы.
+До возобновления записи можно вернуться на `local`. После возобновления сначала
+снова остановите запись и согласуйте новые, изменённые и удалённые объекты с БД;
+простое переключение настройки приведёт к расхождениям.
+
+### Проверка перед сдачей
+
+1. Запустите тесты с `DJANGO_MEDIA_STORAGE=local` на SQLite и на отдельной
+   PostgreSQL с выделенным `POSTGRES_TEST_DB`, чтобы выполнить тест блокировки.
+2. На staging загрузите вложение и аватар через формы; проверьте содержимое
+   бакета, скачивание после перезапуска и отказ для неподписанного URL. Проверьте
+   правильные байты, имя файла и MIME-тип по подписанному GET, работу HEAD и отказ
+   для той же ссылки после TTL. Проверьте 404 для сырого `/media/` и отсутствие
+   секретов и подписанных ссылок в HTML и логах.
+3. Через реальный прокси загрузите вложение почти 200 МиБ и несколько файлов
+   с суммарным размером ниже лимита запроса. Проверьте отказ `413` для запроса
+   больше лимита. Проверьте вход подходящих и неподходящих Google-аккаунтов.
+4. Соберите перечень дисциплин полного семестра и исходные файлы или выгрузку
+   Хаба. Подтвердите право распространения каждого материала, отметьте отсутствующие
+   и несогласованные позиции. Создайте семестр и дисциплины в `/admin/`, добавьте
+   материалы через «Мои материалы» и опубликуйте после проверки. Сверьте каталог с
+   перечнем и выборочно скачайте материалы разных дисциплин и типов как гость.
+5. На конечном HTTPS-хосте проверьте поиск и скачивание у гостя, а также черновик,
+   закрытое скачивание владельцем и модератором, отправку, публикацию и уведомление
+   автору. Убедитесь, что гость и другой участник не скачивают черновик, а обычный
+   участник не может модерировать.
+
+## Развёртывание на Ubuntu 24.04
+
+Ниже описана установка с nginx как публичным TLS edge. Сначала выполните её на
+изолированном staging-хосте с отдельной БД PostgreSQL 16, отдельными OAuth- и
+Yandex Object Storage credentials и приватным версионируемым бакетом. Не
+запускайте deployment из локального checkout или от имени приложения.
+
+### Требования и защита
+
+VM должна иметь публичные DNS A/AAAA записи на nginx, входящие TCP 80/443 и
+исходящий доступ к GitHub, PostgreSQL backup target и используемым сервисам.
+Установите Ubuntu 24.04, Python 3.12, PostgreSQL 16, nginx, Certbot, Git и
+утилиты для управления службами и резервного копирования.
+Production-окружение ставит исключительно зафиксированный production lock-файл;
+не используйте плавающий `pip install -r requirements.txt`.
+
+```bash
+# One-time root package installation on Ubuntu 24.04.
+apt-get update
+apt-get install python3.12 python3.12-venv postgresql-16 postgresql-client-16 nginx certbot git curl sudo util-linux acl
+```
+
+Проверьте lock-файл в review и повторите установку на чистой Python 3.12 VM.
+Релизы используют отдельную `.venv`. При подготовке каталог переименовывается
+атомарно, поэтому запускайте пакеты через `.venv/bin/python -m …`.
+
+Защитите `main`: требуйте все CI checks, review владельца кода, запретите
+обход checks и ограничьте изменения workflow, `deploy/`, production lock-файла и
+deployment документации CODEOWNERS review. GitHub production environment должен
+разрешать только `main`; в PR jobs не передавайте production secrets. Убедитесь,
+что успешный workflow для PR не запускает deploy, а production job зависит от
+всех обязательных проверок. Используйте concurrency без отмены уже начатого
+deploy. Доступ к VM давайте только выделенному SSH deploy identity с forced
+command, без shell, PTY и forwarding; закрепите проверенный host key в CI.
+Credential для чтения origin должен быть отдельным и read-only. Секреты
+приложения храните вне releases в root-controlled `/etc/fiplhub/app.env` с
+правами `0640`, группой `fiplhub`; `host.env` и migration policy доступны только
+администраторам/deploy service. Не добавляйте в примеры реальные значения.
+
+### Ручная установка администратора
+
+Сначала проверьте изменения deployment scripts и service/nginx templates в
+reviewed commit. Из этого commit вручную скопируйте проверенные файлы из
+`deploy/` в `/usr/local/lib/fiplhub/`, systemd units в
+`/etc/systemd/system/`, nginx snippets/vhosts в `/etc/nginx/` и Certbot hook в
+`/etc/letsencrypt/renewal-hooks/deploy/`. Установите root-owned wrapper
+`control.py` в `/usr/local/sbin/fiplhub-control`, права `0755 root:root`; не
+исполняйте control/orchestration scripts из checkout и не давайте приложению
+права на их изменение. Установите `deploy/sudoers` через `visudo -cf` и
+создайте системных пользователей `fiplhub`, `fipl-deploy` и `fipl-ci`, каталоги
+`/srv/fiplhub/{repo,releases}` и `/var/lib/fiplhub-deploy`, назначив минимально
+нужные владельца/группу. Nginx должен читать только активные `staticfiles`;
+приложение не получает права на release code или systemd units. Gunicorn
+работает исключительно как `fiplhub`, deploy transaction как `fipl-deploy`,
+никакой код проекта не исполняется от root.
+
+Пример действий root после review исходников. Замените `/path/to/reviewed`
+путём к отдельно проверенной копии точного commit; код checkout не исполняется
+от root. Если пользователи/каталоги уже существуют, сначала сверяйте их права.
+
+```bash
+useradd --system --home-dir /var/lib/fiplhub --create-home --shell /usr/sbin/nologin fiplhub
+useradd --system --home-dir /var/lib/fiplhub-deploy --create-home --shell /usr/sbin/nologin fipl-deploy
+useradd --system --home-dir /var/lib/fiplhub-ci --create-home --shell /bin/sh fipl-ci
+install -d -o root -g fiplhub -m 0750 /etc/fiplhub
+install -d -o root -g root -m 0755 /usr/local/lib/fiplhub
+install -d -o fipl-deploy -g fipl-deploy -m 0755 /srv/fiplhub /srv/fiplhub/releases
+install -d -o fipl-deploy -g fipl-deploy -m 0700 /var/lib/fiplhub-deploy /var/lib/postgresql/fiplhub-backups
+install -d -o fiplhub -g fiplhub -m 0700 /var/lib/fiplhub
+install -d -o root -g root -m 0755 /var/lib/letsencrypt
+install -o root -g root -m 0644 /path/to/reviewed/deploy/{entrypoint,migration_policy,runtime,smoke,transaction}.py /usr/local/lib/fiplhub/
+install -o root -g root -m 0755 /path/to/reviewed/deploy/control.py /usr/local/sbin/fiplhub-control
+install -o root -g root -m 0644 /path/to/reviewed/deploy/systemd/*.service /etc/systemd/system/
+install -d -o root -g root -m 0755 /etc/systemd/system/nginx.service.d
+install -o root -g root -m 0644 /path/to/reviewed/deploy/systemd/nginx.service.d/fiplhub-recovery.conf /etc/systemd/system/nginx.service.d/
+install -o root -g root -m 0750 /path/to/reviewed/deploy/certbot-renew-hook /etc/letsencrypt/renewal-hooks/deploy/fiplhub
+visudo -cf /path/to/reviewed/deploy/sudoers
+install -o root -g root -m 0440 /path/to/reviewed/deploy/sudoers /etc/sudoers.d/fiplhub
+systemctl daemon-reload
+```
+
+`fipl-ci` требует рабочий shell для sshd forced command; запрет shell
+обеспечивается restricted key. Никогда не добавляйте unrestricted keys/password
+login этому пользователю. В SSH `authorized_keys` используйте `restrict` и
+фиксированный `command="/usr/bin/python3.12 -I /usr/local/lib/fiplhub/entrypoint.py"`.
+Ограничьте вход для `fipl-ci` аутентификацией только по ключу в `sshd_config`.
+В GitHub Environment `production` задайте `DEPLOY_USER=fipl-ci`, `DEPLOY_HOST`,
+секреты `DEPLOY_SSH_KEY` и `DEPLOY_KNOWN_HOSTS`. Не включайте required reviewers,
+чтобы штатный deploy выполнялся автоматически после обязательных checks.
+Проверьте отказ произвольных команд и все ограничения на staging до передачи
+ключа CI. Для получения origin по SSH используйте отдельный read-only deploy key,
+root-controlled `known_hosts` с проверенным GitHub host key и `StrictHostKeyChecking=yes`.
+Создайте bare-репозиторий от имени deployment user. Для приватного origin
+поместите ключ чтения в закрытый каталог `/var/lib/fiplhub-deploy` и настройте
+`core.sshCommand` с абсолютными путями к ключу и `known_hosts`.
+
+```bash
+sudo -u fipl-deploy git init --bare /srv/fiplhub/repo
+sudo -u fipl-deploy git -C /srv/fiplhub/repo remote add origin https://github.com/OWNER/REPOSITORY.git
+```
+
+Создайте `/etc/fiplhub/host.env` по `deploy/host.env.example`, задайте публичный
+hostname и параметры репозитория/backup согласно установленной версии
+orchestrator. Создайте root-owned
+`/etc/fiplhub/compatible-migrations.json` по примеру. Каждый migration label
+добавляется туда только после review доказательства совместимости с работающей
+предыдущей версией; пустой список означает deny pending migrations. Явно
+разрешите bootstrap и `init_roles` только при первоначальном создании production
+БД: `bootstrap` связывает полный SHA со всеми метками из `showmigrations --plan`,
+а `releases` связывает полный SHA с группами `compatible`, `expand`, `backfill`.
+Для каждой записи используйте формат `app_label.migration_name`.
+Настройте PostgreSQL credentials и все параметры приложения в
+`/etc/fiplhub/app.env` по таблице переменных выше: `DJANGO_DEBUG=false`,
+`DJANGO_DB_ENGINE=postgresql`, `DJANGO_MEDIA_STORAGE=yandex`, реальные hosts,
+HTTPS CSRF origin, Google callback `/account/google/callback/`, приватный media
+storage и стойкий secret key. Секреты никогда не передавайте в CLI, CI logs или
+логи nginx.
+
+После создания env файлов задайте `0640 root:fiplhub` для `app.env` и
+`0640 root:fipl-deploy` для `host.env`/migration policy. Добавьте ACL
+`setfacl -m u:fipl-deploy:rx /etc/fiplhub` и
+`setfacl -m u:fipl-deploy:r /etc/fiplhub/app.env`, сохранив root владельцем.
+Deploy service требует доступ к DB и storage secrets для manage/candidate;
+приложение не должно читать deploy SSH keys/state. Release code readable для
+`fiplhub`; nginx раздаёт только `staticfiles`. Файлы release не должны быть
+writable приложению. Смонтируйте отдельно удерживаемое хранилище непосредственно
+в backup каталог, проверяйте права
+`0700`/dump `0600`, свободное место и репликацию вне этой VM. Если путь backup
+меняется, обновите `ReadWritePaths` и `RequiresMountsFor` deploy unit.
+
+Установите сначала HTTP bootstrap vhost из `deploy/nginx/` с фактическим
+hostname, webroot `/var/lib/letsencrypt` и safe log format. Проверьте DNS,
+firewall и `nginx -t`, затем получите сертификат через Certbot HTTP-01. Только
+после успешной выдачи установите TLS vhost, включите/проверьте renewal timer,
+поместите hook, проверьте `nginx -t`, reload nginx и выполните
+`certbot renew --dry-run`. Если этот nginx не является публичным TLS edge или
+HTTP-01 недоступен, остановитесь и настройте фактический edge отдельно.
+Проверьте выбранную HSTS политику и её последствия для поддоменов/preload до
+публичного включения.
+
+```bash
+# First install the rendered bootstrap vhost and 00-fiplhub-logging.conf.
+nginx -t
+systemctl reload nginx
+certbot certonly --webroot -w /var/lib/letsencrypt -d app.example.invalid
+# Now install the rendered TLS vhost and fiplhub-proxy.conf snippet.
+nginx -t
+systemctl reload nginx
+systemctl enable --now certbot.timer
+certbot renew --dry-run
+```
+
+Замените `app.example.invalid` действительным hostname до выполнения. Из-за
+signed URLs шаблон отключает nginx error log этого vhost, где nginx может
+сохранять полный request target; диагностируйте по safe access log, systemd и
+явным health checks, не включая подробный request logging. При HTTP-01 port 80
+должен оставаться открыт и после включения redirect. Выделите место на nginx
+client-body temp и Django `/tmp` минимум под две копии aggregate 512 MiB request
+на каждую одновременную загрузку, плюс запас; проверьте timeout и нагрузку.
+
+Подготовьте и проверьте PostgreSQL backup target с отдельным ограниченным
+доступом, шифрованием и независимым retention. До каждого DB-mutating шага
+transaction обязан создать и проверить backup; ошибка backup блокирует миграцию.
+Приложение/ролбек не должны автоматически восстанавливать dump поверх новых
+записей. DB backup и версия объектов бакета восстанавливаются только как
+отдельная согласованная операторская процедура.
+
+### Первый запуск и эксплуатация
+
+Проведите bootstrap deployment проверенного полного SHA и подтвердите HTTPS smoke.
+Выполните второе проверенное обновление вручную, чтобы создать цель rollback.
+Только после этого задайте переменную репозитория `ENABLE_PRODUCTION_DEPLOY=true`.
+Не запускайте
+`seed_demo` в production. Deployment/rollback сериализуются общей server-side
+блокировкой systemd jobs. SSH ждёт результат до 23 минут; разрыв SSH не отменяет
+принятое задание. Проверяйте результат и логи job через
+`systemctl status`/`journalctl -u` соответствующего unit; отсутствие
+`Result=success` означает незавершённую или ошибочную операцию, не запускайте
+слепой повтор.
+
+Root wrapper принимает только документированные действия `deploy <40-char
+SHA>`, `rollback`, `recover`, `restart-app`, `stop-app`, `status deploy <SHA>`,
+`status rollback` и `status recover`;
+он вызывает фиксированные systemd units. Deploy SHA должен быть точным tip
+защищённого `origin/main`; устаревшие или изменившиеся revisions отклоняются.
+Recovery перед стартом приложения завершает незавершённое переключение; ручной
+recovery проверяет состояние и не должен маскировать ошибку rollback. После
+неудачи проверяйте точный активный SHA, состояние БД, alerts и логи; не
+объявляйте восстановление успешным, если предыдущий app не отвечает. Ручной
+rollback переключает только код и не откатывает БД или новые uploads.
+
+```bash
+# После проверки reviewed SHA и подготовки политики миграций.
+sudo /usr/local/sbin/fiplhub-control deploy "$REVIEWED_SHA"
+sudo systemctl enable fiplhub.service fiplhub-recover.service
+sudo journalctl -u "fiplhub-deploy@$REVIEWED_SHA.service"
+# При регрессии после promotion.
+sudo /usr/local/sbin/fiplhub-control rollback
+# После прерывания при работающей VM или восстановления селектора при boot.
+sudo /usr/local/sbin/fiplhub-control recover
+```
+
+Контролируйте alerts для неуспешной транзакции/rollback, отсутствия ready
+ответа, backup failure и скорого истечения TLS. Проверяйте журналы deploy и
+rollback units с ограниченным доступом. Nginx access log содержит
+нормализованный `$uri`, но не query string; не добавляйте `$request`,
+`$request_uri`, `$args`, referer, upstream Location, подписанные URL или тела
+запросов. Запрещены `/media/` напрямую, наружный доступ к Gunicorn и к readiness
+endpoint; readiness доступен только loopback.
+
+Pin/retry требуют административного решения после анализа причины. Сохраните
+копию durable state, установите известный good release через manual rollback,
+затем уберите `ENABLE_PRODUCTION_DEPLOY` для pin. Failed SHA
+повторно не выпускается автоматически; не очищайте suppression/state во время
+активной транзакции. Минимум active и previous known-good releases и все paths
+из pending state сохраняются. После исправления продвигайте новый reviewed SHA,
+снимайте pin и проверяйте первый unattended update. Не удаляйте pending state
+вручную для обхода recovery.
+
+При ротации сначала добавьте новый SSH public key с тем же forced command и
+ограничениями, проверьте pinned host key из CI, переключите environment secret и
+отзовите старый ключ. Repo read-only key меняйте отдельно. Для DB, OAuth и
+storage credentials сначала проверьте новые credentials на staging, обновите
+root-controlled env, перезапустите приложение и проверьте readiness/OAuth/media,
+затем отзовите старые. Ротацию secret key/session policy согласуйте с требованием
+совместимости rollback. Настройте внешнюю проверку HTTPS, expiry и alert routing
+до включения unattended deploy; journald сам по себе не доставляет alert.
+
+### Staging acceptance checklist
+
+Зафиксируйте результаты и SHA каждого прогона; следующие проверки являются
+требованиями до production, а не заявлением, что они уже выполнены:
+
+1. Red CI/PR и ошибка любого required check не вызывают production deploy; только
+   успешный push в protected `main` может передать полный SHA. Проверьте SSH
+   host-key pin, forced command, отказ shell/forwarding и что production secrets
+   отсутствуют в PR контексте.
+2. Попробуйте устаревший SHA и SHA, который перестал быть tip `main`: сервер
+   должен отказать до production mutation. Запустите одновременно два deploy и
+   подтвердите сериализацию без отмены/перестановки заданий.
+3. Прервите SSH после принятия systemd job: job обязан продолжиться, журналы и
+   итоговое состояние должны быть доступны оператору. Инъецируйте ошибку fetch,
+   candidate check/collectstatic, backup, pending migration policy и migrate;
+   candidate не становится active. При DB partial migration проверьте live app
+   и alert, не делая автоматический restore.
+4. Прервите процесс в окне переключения active symlink и перезагрузите VM;
+   подтвердите recovery до Gunicorn startup, точный сохранённый SHA и HTTPS
+   readiness. Отдельно протестируйте recovery во время работающего хоста.
+5. Заставьте post-switch HTTPS smoke провалиться: job обязан завершиться ошибкой,
+   вернуть точный previous SHA, перезапустить и проверить его. Смоделируйте
+   отсутствие previous release и отказ rollback: приложение не должно выдавать
+   ложный успех, оператор получает alert. Проверьте ручной rollback и что он не
+   удаляет новые DB writes/uploads.
+6. На предыдущей схеме БД примените только явно allowlisted совместимую миграцию
+   и проверьте работу старой и новой версий после неё. Непомеченная, destructive
+   или incompatible миграция должна быть отклонена; разверните её только по
+   отдельному maintenance/recovery плану.
+7. Проверяйте валидный сертификат, hostname validation, renewal dry-run и hook;
+   HTTPS smoke должен подтвердить точный commit, DB-backed home и байты
+   известного static asset без redirect/cache. Проверьте readiness отказ при
+   недоступной БД, отказ readiness с внешнего адреса, 404 для `/media/`,
+   отсутствие query string и signed URL в access/error/journal logs.
+8. В staging отдельно проверьте реальный Google OAuth callback, приватные
+   загрузки/авторизацию скачивания, upload близкий к 200 MiB и отказ больше
+   лимита. Перед production проверьте backup restore вместе с соответствующей
+   версией объектов в отдельном rehearsal, не на рабочей базе.

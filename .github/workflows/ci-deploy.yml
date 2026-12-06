@@ -1,0 +1,121 @@
+name: CI and production
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python 3.12 / PostgreSQL 16
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: fiplhub_ci
+          POSTGRES_USER: fiplhub_ci
+          POSTGRES_PASSWORD: disposable-ci-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fiplhub_ci -d fiplhub_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DJANGO_DEBUG: "true"
+      DJANGO_MEDIA_STORAGE: local
+      DJANGO_DB_ENGINE: postgresql
+      POSTGRES_DB: fiplhub_ci
+      POSTGRES_USER: fiplhub_ci
+      POSTGRES_PASSWORD: disposable-ci-password
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_REQUIRE_SSL: "false"
+      POSTGRES_TEST_DB: test_fiplhub_ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install locked runtime
+        run: python -m pip install --only-binary=:all: -r requirements-prod.lock
+      - name: Validate dependencies, models and diagrams
+        run: |
+          python -m pip check
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+          python tools/verify_diagrams.py
+      - name: Test with PostgreSQL and isolated media
+        env:
+          DJANGO_MEDIA_ROOT: ${{ runner.temp }}/test-media
+        run: |
+          python manage.py test apps --noinput
+          python -m unittest discover -s deploy/tests -v
+          python -m unittest deploy.test_smoke deploy.test_entrypoint -v
+      - name: Fresh migrations
+        run: python manage.py migrate --noinput
+      - name: Production settings and Gunicorn smoke
+        env:
+          DJANGO_MEDIA_ROOT: ${{ runner.temp }}/smoke-media
+          DJANGO_ENV_FILE: /dev/null
+          DJANGO_DEBUG: "false"
+          DJANGO_MEDIA_STORAGE: yandex
+          YANDEX_STORAGE_BUCKET: disposable-ci-bucket
+          YANDEX_STORAGE_ACCESS_KEY_ID: disposable-ci-access-key
+          YANDEX_STORAGE_SECRET_ACCESS_KEY: disposable-ci-storage-secret
+          DJANGO_SECRET_KEY: disposable-ci-secret-key-with-more-than-fifty-random-looking-characters-89012
+          DJANGO_ALLOWED_HOSTS: ci.example.invalid
+          DJANGO_CSRF_TRUSTED_ORIGINS: https://ci.example.invalid
+          FIPLHUB_RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python manage.py check --deploy --fail-level WARNING
+          python manage.py collectstatic --noinput
+          python -m gunicorn config.wsgi:application --bind 127.0.0.1:8001 --workers 2 --timeout 30 --no-control-socket &
+          pid=$!
+          trap 'kill "$pid"; wait "$pid" || true' EXIT
+          python deploy/smoke.py --host ci.example.invalid --sha "$FIPLHUB_RELEASE_SHA" --port 8001
+          test -s staticfiles/css/style.css
+
+  production:
+    name: Deploy tested main SHA
+    needs: [test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: fiplhub-production
+      cancel-in-progress: false
+    steps:
+      - name: Request and wait for deployment
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          umask 077
+          key="$RUNNER_TEMP/fiplhub-deploy-key"
+          hosts="$RUNNER_TEMP/fiplhub-known-hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$hosts"
+          timeout 25m ssh -F /dev/null -T -i "$key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$hosts" -o ConnectTimeout=15 \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "deploy $DEPLOY_SHA"

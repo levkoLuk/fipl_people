@@ -1,5 +1,9 @@
 # Зависимости серверной части FIPLPEOPLE.RU.
 Django==5.2.19
+gunicorn==27.0.1
+django-storages[s3]==1.14.6
+boto3==1.44.19
+botocore==1.44.19
 psycopg[binary]==3.3.8
 Pillow==12.3.0
 python-jose==3.5.0

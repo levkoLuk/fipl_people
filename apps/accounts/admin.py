@@ -21,14 +21,16 @@ from django.contrib.auth.admin import GroupAdmin as DjangoGroupAdmin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
+from django.db import router
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
 
-from apps.accounts.forms import DomainUserCreationForm, UserCreationForm, UserUpdateForm
+from apps.accounts.forms import DomainUserCreationForm, ProfileForm, UserCreationForm, UserUpdateForm
 from apps.accounts.models import ExternalAccount, Profile, ProfileLink, User
 from apps.accounts.roles import ROLE_ADMIN, ROLE_MODERATOR, ROLE_NAMES, ROLE_USER
 from apps.notifications.models import AuditLog
 from apps.notifications.services import record_audit
+from config.media import MediaAdminMixin, retire_media, store_upload
 
 # Штатная регистрация групп заменяется расширенной (см. RoleGroupAdmin).
 admin.site.unregister(Group)
@@ -42,8 +44,14 @@ class ProfileLinkInline(admin.TabularInline):
     fields = ("title", "url", "is_public")
 
 
+class ProfileAdminForm(ProfileForm):
+    class Meta(ProfileForm.Meta):
+        fields = "__all__"
+
+
 @admin.register(Profile)
-class ProfileAdmin(admin.ModelAdmin):
+class ProfileAdmin(MediaAdminMixin, admin.ModelAdmin):
+    form = ProfileAdminForm
     list_display = ("display_name", "user", "is_public", "links_count", "updated_at")
     list_select_related = ("user",)
     list_filter = ("is_public",)
@@ -51,6 +59,31 @@ class ProfileAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
     inlines = (ProfileLinkInline,)
     autocomplete_fields = ("user",)
+
+    def get_exclude(self, request, obj=None):
+        if obj and not self.has_change_permission(request, obj):
+            return ("avatar",)
+        return super().get_exclude(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and not self.has_change_permission(request, obj):
+            return (*self.readonly_fields, self.avatar_status)
+        return self.readonly_fields
+
+    @admin.display(description="аватар", boolean=True)
+    def avatar_status(self, obj):
+        return bool(obj.avatar)
+
+    def save_model(self, request, obj, form, change):
+        using = router.db_for_write(Profile)
+        previous = Profile.objects.using(using).select_for_update().get(pk=obj.pk) if change else None
+        if obj.avatar and not obj.avatar._committed:
+            store_upload(obj.avatar, obj.avatar.file, request.stored_media)
+        elif previous and "avatar" not in form.changed_data:
+            obj.avatar = previous.avatar.name
+        super().save_model(request, obj, form, change)
+        if previous and previous.avatar.name != obj.avatar.name:
+            retire_media(Profile, "avatar", previous.avatar, using)
 
     @admin.display(description="ссылок")
     def links_count(self, obj: Profile) -> int:

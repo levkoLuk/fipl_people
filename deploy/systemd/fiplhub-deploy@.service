@@ -1,0 +1,20 @@
+[Unit]
+Description=Deploy FIPLHub release %I
+Requires=fiplhub-recover.service
+After=network-online.target postgresql.service fiplhub-recover.service
+Wants=network-online.target postgresql.service
+RequiresMountsFor=/var/lib/postgresql/fiplhub-backups
+
+[Service]
+Type=oneshot
+User=fipl-deploy
+Group=fipl-deploy
+EnvironmentFile=/etc/fiplhub/host.env
+EnvironmentFile=/etc/fiplhub/app.env
+ExecStart=/usr/bin/python3.12 -I /usr/local/lib/fiplhub/transaction.py deploy %I
+UMask=0022
+TimeoutStartSec=30min
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/fiplhub /var/lib/fiplhub-deploy /var/lib/postgresql/fiplhub-backups

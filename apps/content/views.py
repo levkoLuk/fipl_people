@@ -1,9 +1,6 @@
-from pathlib import Path
-
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import ValidationError
-from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
@@ -11,6 +8,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from apps.content.forms import CommentForm
 from apps.content.models import ArticleVersion, Comment, FileAttachment
 from apps.content.services import InvalidCommentParent, create_comment
+from config.media import deliver_media
 
 
 def _public_comments(article_id):
@@ -34,21 +32,15 @@ def download_attachment(request, pk, file_id):
         pk=file_id,
         version__in=ArticleVersion.objects.public().filter(article_id=pk),
     )
-    return serve_attachment(attachment)
+    return serve_attachment(request, attachment)
 
 
-def serve_attachment(attachment):
+def serve_attachment(request, attachment):
     """Отдаёт уже проверенное на доступность вложение как скачиваемый файл."""
-    if not attachment.file:
-        raise Http404("Файл не найден")
-    try:
-        stored_file = attachment.file.open("rb")
-    except FileNotFoundError as exc:
-        raise Http404("Файл не найден") from exc
-    return FileResponse(
-        stored_file,
-        as_attachment=True,
-        filename=Path(attachment.original_name).name,
+    basename = attachment.original_name.replace("\\", "/").rsplit("/", 1)[-1]
+    filename = "".join(char for char in basename if ord(char) >= 32 and ord(char) != 127)
+    return deliver_media(
+        request, attachment.file, filename=filename or "download",
         content_type="application/octet-stream",
     )
 

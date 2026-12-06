@@ -1,0 +1,19 @@
+[Unit]
+Description=Recover interrupted FIPLHub deployment on a running host
+Requires=fiplhub-recover.service
+After=network-online.target postgresql.service fiplhub-recover.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+User=fipl-deploy
+Group=fipl-deploy
+EnvironmentFile=/etc/fiplhub/host.env
+EnvironmentFile=/etc/fiplhub/app.env
+ExecStart=/usr/bin/python3.12 -I /usr/local/lib/fiplhub/transaction.py recover
+UMask=0077
+TimeoutStartSec=120s
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/fiplhub /var/lib/fiplhub-deploy

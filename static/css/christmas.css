@@ -1,0 +1,156 @@
+/* Seasonal layer, loaded only during the configured Christmas period. */
+body.theme-christmas {
+    --paper: #f6f4ed;
+    --surface: #fffefa;
+    --ink: #203a34;
+    --muted: #64716a;
+    --line: #dce3d9;
+    --blue: #a43c3f;
+    --blue-dark: #873033;
+    --blue-pale: #f8eeea;
+    --navy: #173c34;
+    --lime: #f2d691;
+    --shadow: 0 12px 36px rgba(23, 60, 52, .09);
+    background-color: var(--paper);
+    background-image: radial-gradient(#b9cbbc 1px, transparent 1px);
+    background-size: 28px 28px;
+}
+
+body.theme-christmas .site-header {
+    box-shadow: 0 4px 24px rgba(23, 60, 52, .05);
+}
+
+body.theme-christmas .site-header::before {
+    content: "";
+    display: block;
+    height: 5px;
+    background: repeating-linear-gradient(135deg, #a43c3f 0 8px, #fffefa 8px 16px);
+    pointer-events: none;
+}
+
+body.theme-christmas :focus-visible { outline-color: #a43c3f; }
+
+body.theme-christmas .button-secondary:hover,
+body.theme-christmas .notice,
+body.theme-christmas .inline-links a:hover,
+body.theme-christmas .inline-links a[aria-current],
+body.theme-christmas .tabs a:hover,
+body.theme-christmas .tabs a[aria-current] { border-color: #dfc4bb; }
+
+body.theme-christmas .card-link:hover,
+body.theme-christmas .material-row:hover,
+body.theme-christmas .attachment:hover { border-color: #a9bfae; }
+
+body.theme-christmas .page-heading {
+    background:
+        radial-gradient(circle at 94% 25%, #d9c28a 1px, transparent 2px) 0 0 / 34px 34px,
+        linear-gradient(116deg, #fffefa, #edf3e9 90%);
+    border-color: #dce7d9;
+}
+
+body.theme-christmas .status-dot {
+    box-shadow: 0 0 0 4px #f2d69126, 0 0 16px #f2d69199;
+    animation: christmas-glow 4s ease-in-out infinite alternate;
+}
+
+body.theme-christmas .card-link:hover {
+    box-shadow: 0 12px 30px rgba(23, 60, 52, .12), 0 0 0 1px #c6a76b55;
+}
+
+body.theme-christmas .hero {
+    position: relative;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse at 100% 0%, #356454, transparent 55%),
+        linear-gradient(135deg, #183f35, #102e2b);
+    box-shadow: 0 20px 42px rgba(23, 60, 52, .18);
+}
+
+body.theme-christmas .hero::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 25px;
+    background: url('../img/christmas-garland.svg') repeat-x top center / 240px 25px;
+    pointer-events: none;
+}
+
+body.theme-christmas .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+        radial-gradient(circle at 14% 23%, #fff 1.3px, transparent 2px),
+        radial-gradient(circle at 72% 67%, #fff9e1 1px, transparent 1.8px),
+        radial-gradient(circle at 38% 81%, #fff 1.5px, transparent 2.2px),
+        radial-gradient(circle at 83% 14%, #f8ecd2 1px, transparent 1.7px);
+    background-size: 197px 173px, 263px 211px, 311px 241px, 227px 283px;
+    opacity: .55;
+    pointer-events: none;
+    animation: christmas-snow 12s linear infinite;
+}
+
+@keyframes christmas-snow {
+    from { background-position: 0 0, 0 0, 0 0, 0 0; }
+    to { background-position: 197px 173px, -263px 422px, 311px 241px, -227px 566px; }
+}
+
+@keyframes christmas-glow {
+    from { box-shadow: 0 0 0 3px #f2d69120, 0 0 8px #f2d69166; }
+    to { box-shadow: 0 0 0 5px #f2d69130, 0 0 18px #f2d691aa; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.theme-christmas .hero::after,
+    body.theme-christmas .status-dot { animation: none; }
+}
+
+body.theme-christmas .hero .eyebrow,
+body.theme-christmas .guide-heading,
+body.theme-christmas .hero-guide small { color: #e2eadc; }
+
+body.theme-christmas .hero-description,
+body.theme-christmas .hero-link { color: #e0e9dd; }
+
+body.theme-christmas .hero-guide {
+    border-color: #d5e3ce55;
+    background: #102d29a8;
+}
+
+body.theme-christmas .hero-guide li {
+    border-color: #d5e3ce30;
+    background: #ffffff0d;
+}
+
+body.theme-christmas .hero-guide li:last-child { background: #f2d69118; }
+body.theme-christmas .guide-number { color: #e6d9b2; }
+body.theme-christmas .tabs a span { background: #eee8df; }
+
+body.theme-christmas .site-footer {
+    border-top: 4px solid #c6a76b;
+    color: #e0e9dd;
+}
+body.theme-christmas .footer-inner a { color: #f4eddb; }
+body.theme-christmas .footer-inner p { color: #c5d5c8; }
+
+html[data-theme="dark"] body.theme-christmas {
+    --paper: #101f1c;
+    --surface: #1b302b;
+    --ink: #f1f2e9;
+    --muted: #bacbbd;
+    --line: #40594c;
+    --blue: #efaba5;
+    --blue-dark: #f3c1b7;
+    --blue-pale: #3d3432;
+    --navy: #0b1917;
+    --shadow: 0 12px 36px rgba(0, 0, 0, .25);
+    background-image: radial-gradient(#40594c 1px, transparent 1px);
+}
+html[data-theme="dark"] body.theme-christmas .page-heading {
+    background: linear-gradient(116deg, #1b302b, #294338);
+    border-color: var(--line);
+}
+html[data-theme="dark"] body.theme-christmas .tabs a span { background: #405348; }
+html[data-theme="dark"] body.theme-christmas :focus-visible { outline-color: #f2d691; }
+html[data-theme="dark"] body.theme-christmas .button-primary { background: #943e42; }
+html[data-theme="dark"] body.theme-christmas .button-primary:hover { background: #aa5052; }

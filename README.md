@@ -154,9 +154,20 @@ cp .env.example .env    # Windows: copy .env.example .env
 | `ALLOWED_EMAIL_DOMAIN` | домен Google-аккаунтов | `g.nsu.ru` |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | данные OAuth-клиента Google | пусто |
 | `DJANGO_ENV_FILE` | путь к файлу `.env` | `<проект>/.env` |
+| `CHRISTMAS_THEME_START`, `CHRISTMAS_THEME_END` | период новогоднего оформления в формате `ММ-ДД`; пустое значение отключает | `12-15`, `01-14` |
 
 Путь к загруженному файлу доступен в настройках как `LOADED_ENV_FILE`
 (`None`, если файла нет).
+
+### Сезонное оформление
+
+Новогодний дизайн включается сервером по календарю проекта (`TIME_ZONE`) и не
+затрагивает остальные месяцы. Даты задаются в `ММ-ДД` и повторяются каждый год;
+диапазон может переходить через границу года. `config/theme.py` добавляет в шаблон
+флаг `christmas_theme`, а `templates/base.html` при нём подключает
+`static/css/christmas.css` и класс `theme-christmas` на `<body>`. После изменения
+переменных окружения перезапустите приложение; в production выполните
+`collectstatic`, чтобы новый CSS попал в опубликованную статику.
 
 ## Первоначальная настройка
 

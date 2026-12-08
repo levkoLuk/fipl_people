@@ -362,6 +362,33 @@ button { cursor: pointer; }
 .footer-inner a { color: #eff4ff; }
 .footer-brand { font-weight: 820; letter-spacing: -.02em; text-decoration: none; }
 
+.theme-toggle { min-width: 2.55rem; padding-inline: .55rem; font-size: 1.25rem; }
+.theme-toggle[hidden] { display: none; }
+
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-theme="dark"] body {
+    --paper: #101827;
+    --surface: #1b2739;
+    --ink: #edf2fb;
+    --muted: #b2c0d5;
+    --line: #3a4b62;
+    --blue: #94adff;
+    --blue-dark: #b6c7ff;
+    --blue-pale: #283b5b;
+    --navy: #0a1220;
+    --shadow: 0 12px 36px rgba(0, 0, 0, .25);
+}
+html[data-theme="dark"] .page-heading { background: linear-gradient(116deg, #1b2739, #263854); }
+html[data-theme="dark"] .button-primary { background: #4165d5; color: #fff; }
+html[data-theme="dark"] .button-primary:hover { background: #5276e3; }
+html[data-theme="dark"] .hero-search input { background: transparent; }
+html[data-theme="dark"] .tabs a span { background: #34455e; }
+html[data-theme="dark"] .errorlist { color: #ff9da5; }
+html[data-theme="dark"] .notice.error { color: #ffd9dd; background: #592a34; border-color: #a05a66; }
+html[data-theme="dark"] .field input:not([type=checkbox]),
+html[data-theme="dark"] .field select,
+html[data-theme="dark"] .field textarea { border-color: #60728a; }
+
 @media (max-width: 52rem) {
     .header-inner { gap: .45rem; }
     .site-nav a, .search-link { padding-inline: .55rem; }

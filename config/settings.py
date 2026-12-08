@@ -11,6 +11,7 @@
 
 import os
 import re
+from datetime import date
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -37,6 +38,25 @@ def env_list(name: str, default: tuple[str, ...] = ()) -> list[str]:
     if not raw:
         return list(default)
     return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def env_month_day(name: str, default: str) -> tuple[int, int] | None:
+    """Читает дату сезонного периода в формате ``ММ-ДД``.
+
+    Пустое значение отключает сезонное оформление. Некорректная дата
+    останавливает запуск, чтобы ошибка конфигурации не проявлялась в рантайме.
+    """
+    raw = os.getenv(name, default).strip()
+    if not raw:
+        return None
+    try:
+        month, day = (int(part) for part in raw.split("-", 1))
+        date(2000, month, day)
+    except ValueError as exc:
+        raise ImproperlyConfigured(
+            f"{name} должен быть в формате ММ-ДД, получено {raw!r}."
+        ) from exc
+    return month, day
 
 
 DEBUG = env_bool("DJANGO_DEBUG", True)
@@ -90,6 +110,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "config.theme.christmas_theme",
             ],
         },
     },
@@ -168,6 +189,14 @@ LANGUAGE_CODE = "ru-ru"
 TIME_ZONE = "Asia/Novosibirsk"
 USE_I18N = True
 USE_TZ = True
+
+# ---------------------------------------------------------------------------
+# Сезонное оформление
+# ---------------------------------------------------------------------------
+# Период указан в формате ММ-ДД и повторяется каждый год; диапазон может
+# переходить через границу года. Пустое значение отключает оформление.
+CHRISTMAS_THEME_START = env_month_day("CHRISTMAS_THEME_START", "12-15")
+CHRISTMAS_THEME_END = env_month_day("CHRISTMAS_THEME_END", "01-14")
 
 # ---------------------------------------------------------------------------
 # Статические файлы и пользовательские загрузки

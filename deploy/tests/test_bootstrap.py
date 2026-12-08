@@ -43,6 +43,8 @@ class BootstrapScriptTests(unittest.TestCase):
             "--generate-env",
             "--policy-labels",
             "--backup-dir",
+            "--backup-size",
+            "--require-backup-mount",
             "--ci-pubkey",
             "--known-hosts-file",
             "--skip-deploy",
@@ -82,6 +84,8 @@ class BootstrapScriptTests(unittest.TestCase):
             "ENABLE_PRODUCTION_DEPLOY",
             "mountpoint -q",
             "first deploy requires --policy-labels",
+            "mkfs.ext4",
+            "--require-backup-mount",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)

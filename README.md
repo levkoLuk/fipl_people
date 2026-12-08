@@ -436,7 +436,8 @@ CI-ключ `fipl-ci` и выполняет первый deploy. Секреты 
 ```bash
 sudo bash deploy/bootstrap.sh --help
 sudo bash deploy/bootstrap.sh --host app.example.invalid --email admin@example.invalid \
-  --repo https://github.com/OWNER/REPOSITORY.git --env-file /root/fiplhub-app.env
+  --repo https://github.com/OWNER/REPOSITORY.git --env-file /root/fiplhub-app.env \
+  --policy-labels /root/bootstrap-labels.txt
 ```
 
 `--env-file` должен содержать production-значения (`DJANGO_DEBUG=false`,
@@ -444,8 +445,11 @@ sudo bash deploy/bootstrap.sh --host app.example.invalid --email admin@example.i
 разных бакета Yandex и их ключи). Без него `--generate-env` создаёт шаблон
 `/etc/fiplhub/app.env` и останавливается до первого deploy. Для первого deploy
 обязателен `--policy-labels` с проверенными метками из `showmigrations --plan`;
-политика миграций не генерируется автоматически. Перед первым deploy
-смонтируйте приватный backup-каталог, а `--sha` должен совпадать с HEAD
+политика миграций не генерируется автоматически. Если каталог `--backup-dir`
+ещё не смонтирован, скрипт создаёт loopback ext4-образ
+`/var/lib/fiplhub-backup.img` (размер `--backup-size`, по умолчанию `10G`),
+монтирует его и добавляет запись в `/etc/fstab`. Для отдельного тома смонтируйте
+его заранее и передайте `--require-backup-mount`. `--sha` должен совпадать с HEAD
 проверенной копии.
 
 Скрипт не заменяет review, настройку бакетов и их политик, OAuth-клиента, защиту

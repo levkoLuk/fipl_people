@@ -2,7 +2,8 @@
 # deploy/bootstrap.sh — one-time FIPLHub production VM bootstrap.
 #
 # Run as root from a reviewed checkout of the exact commit being installed:
-#   sudo bash deploy/bootstrap.sh --host HOST --email EMAIL --repo URL --env-file FILE
+#   sudo bash deploy/bootstrap.sh --host HOST --email EMAIL --repo URL \
+#     --env-file FILE --policy-labels FILE
 #
 # This script only automates the documented administrator steps. It copies the
 # reviewed deploy files into their fixed root-owned paths; it never executes
@@ -26,7 +27,9 @@ Usage: sudo bash deploy/bootstrap.sh --host HOST --email EMAIL --repo URL [optio
   --env-file FILE          prepared production env (required unless --generate-env)
   --generate-env           write /etc/fiplhub/app.env template and skip deploy
   --policy-labels FILE     reviewed app.migration labels (required for first deploy)
-  --backup-dir DIR         default /var/lib/postgresql/fiplhub-backups (mountpoint)
+  --backup-dir DIR         backup mount path (default /var/lib/postgresql/fiplhub-backups)
+  --backup-size SIZE       loopback image size if not pre-mounted (default 10G)
+  --require-backup-mount   require an existing mount; do not create a loopback image
   --ci-pubkey "ssh-ed25519 ..."  use an existing CI key (else generate)
   --known-hosts-file FILE  pinned host key lines (default: local ssh host keys)
   --skip-deploy            configure everything, do not deploy
@@ -36,7 +39,8 @@ EOF
 }
 
 HOST=""; EMAIL=""; REPO_URL=""; SOURCE=""; SHA=""; ENV_FILE=""; LABELS=""
-BACKUP_DIR="/var/lib/postgresql/fiplhub-backups"; CI_PUBKEY=""; KNOWN_HOSTS_FILE=""
+BACKUP_DIR="/var/lib/postgresql/fiplhub-backups"; BACKUP_SIZE="10G"
+REQUIRE_BACKUP_MOUNT=0; CI_PUBKEY=""; KNOWN_HOSTS_FILE=""
 DO_DEPLOY=1; GEN_ENV=0; SKIP_CERTBOT=0; ALLOW_OS=0
 
 while (($#)); do
@@ -50,6 +54,8 @@ while (($#)); do
     --generate-env) GEN_ENV=1; shift;;
     --policy-labels) LABELS=${2:?--policy-labels requires a value}; shift 2;;
     --backup-dir) BACKUP_DIR=${2:?--backup-dir requires a value}; shift 2;;
+    --backup-size) BACKUP_SIZE=${2:?--backup-size requires a value}; shift 2;;
+    --require-backup-mount) REQUIRE_BACKUP_MOUNT=1; shift;;
     --ci-pubkey) CI_PUBKEY=${2:?--ci-pubkey requires a value}; shift 2;;
     --known-hosts-file) KNOWN_HOSTS_FILE=${2:?--known-hosts-file requires a value}; shift 2;;
     --skip-deploy) DO_DEPLOY=0; shift;;
@@ -69,12 +75,13 @@ fi
 [[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || die "invalid --host"
 [[ $EMAIL == *@*.* ]] || die "invalid --email"
 [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ ]] || die "invalid --backup-dir"
+[[ $BACKUP_SIZE =~ ^[0-9]+[KMGTP]$ ]] || die "invalid --backup-size (e.g. 10G)"
 
 # ---------------------------------------------------------------------------
 # Preflight
 # ---------------------------------------------------------------------------
 for bin in git nginx certbot psql createdb runuser setfacl sed tr awk stat \
-           ssh-keygen sshd curl openssl visudo; do
+           ssh-keygen sshd curl openssl visudo mkfs.ext4 truncate mount; do
   command -v "$bin" >/dev/null 2>&1 || die "missing dependency: $bin"
 done
 for path in /usr/bin/python3.12 /usr/bin/pg_dump /usr/bin/pg_restore \
@@ -132,17 +139,43 @@ install -d -o fiplhub -g fiplhub -m 0700 /var/lib/fiplhub
 install -d -o root -g root -m 0755 /var/lib/letsencrypt
 install -d -o root -g root -m 0755 /etc/nginx/snippets /etc/letsencrypt/renewal-hooks/deploy
 
-if [[ $DO_DEPLOY == 1 ]]; then
-  [[ -d $BACKUP_DIR ]] \
-    || die "$BACKUP_DIR is missing; mount the private backup volume first"
-  mountpoint -q "$BACKUP_DIR" \
-    || die "$BACKUP_DIR is not a mountpoint (transaction.py refuses to deploy)"
-  mode=$(stat -c '%a' "$BACKUP_DIR")
-  (( (8#$mode & 8#077) == 0 )) \
-    || die "$BACKUP_DIR must not be group/world accessible (chmod 700)"
-elif [[ ! -d $BACKUP_DIR ]]; then
+setup_backup_volume() {
+  if mountpoint -q "$BACKUP_DIR"; then
+    mode=$(stat -c '%a' "$BACKUP_DIR")
+    (( (8#$mode & 8#077) == 0 )) \
+      || die "mounted $BACKUP_DIR must not be group/world accessible (chmod 700)"
+    return
+  fi
+  if [[ $REQUIRE_BACKUP_MOUNT == 1 ]]; then
+    die "$BACKUP_DIR is not a mountpoint; mount the backup volume first or drop --require-backup-mount"
+  fi
+  if [[ -e $BACKUP_DIR && ! -d $BACKUP_DIR ]]; then
+    die "$BACKUP_DIR exists but is not a directory"
+  fi
+  if [[ -d $BACKUP_DIR ]] && [[ -n $(ls -A "$BACKUP_DIR" 2>/dev/null) ]]; then
+    die "$BACKUP_DIR is not empty and is not a mountpoint; refusing to hide its contents"
+  fi
+
   install -d -o fipl-deploy -g fipl-deploy -m 0700 "$BACKUP_DIR"
-fi
+  local image=/var/lib/fiplhub-backup.img
+  if [[ ! -f $image ]]; then
+    log "creating loopback backup image $image ($BACKUP_SIZE)"
+    truncate -s "$BACKUP_SIZE" "$image" || die "could not create $image"
+    chmod 0600 "$image"
+    mkfs.ext4 -F -q "$image" || die "could not format $image"
+  fi
+  if ! grep -qE "^[^#]*[[:space:]]${BACKUP_DIR}[[:space:]]" /etc/fstab; then
+    printf '%s %s ext4 loop,nofail 0 2\n' "$image" "$BACKUP_DIR" >> /etc/fstab
+  fi
+  systemctl daemon-reload || true
+  mount "$BACKUP_DIR" || die "could not mount $BACKUP_DIR (is loop device support available?)"
+  mountpoint -q "$BACKUP_DIR" || die "$BACKUP_DIR did not mount"
+  chown fipl-deploy:fipl-deploy "$BACKUP_DIR"
+  chmod 0700 "$BACKUP_DIR"
+  warn "using loopback backup image $image (same disk); mount a real volume for durable backups"
+}
+
+setup_backup_volume
 
 # ---------------------------------------------------------------------------
 # Reviewed deploy machinery

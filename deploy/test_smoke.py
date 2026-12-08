@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from deploy.smoke import get
+from deploy.smoke import get, get_static
 
 
 class SmokeTests(unittest.TestCase):
@@ -32,6 +32,14 @@ class SmokeTests(unittest.TestCase):
         run.return_value = subprocess.CompletedProcess([], 0, b"stylesheet\n200\n")
         self.assertTrue(get("app.example.invalid", "/static/css/style.css", port=None,
                             deadline=time.monotonic() + 5, expected=b"stylesheet"))
+
+    @patch("deploy.smoke.subprocess.run")
+    def test_cloud_static_requires_exact_bytes_and_no_redirect(self, run):
+        for response, expected in ((b"stylesheet\n200", True), (b"wrong\n200", False), (b"stylesheet\n302", False)):
+            run.return_value = subprocess.CompletedProcess([], 0, response)
+            self.assertEqual(get_static("https://storage.yandexcloud.net/bucket/static/file",
+                                        deadline=time.monotonic() + 5, expected=b"stylesheet"), expected)
+        self.assertNotIn("--location", run.call_args.args[0])
 
 
 if __name__ == "__main__":

@@ -94,7 +94,8 @@ class HubWebTests(TestCase):
 
             detail = reverse("content:detail", args=[article.pk])
             self.assertContains(guest.get(detail), payload["title"])
-            self.assertEqual(b"".join(guest.get(public).streaming_content), b"lecture")
+            self.assertRedirects(guest.get(public), reverse("accounts:login") + "?next=" + public)
+            self.assertEqual(b"".join(other.get(public).streaming_content), b"lecture")
             title = "Новая редакция лекции"
             edit_url = reverse("content:edit_version", args=[article.pk, version.pk])
             self.assertEqual(self.client.post(edit_url, {**payload, "title": title}).status_code, 302)

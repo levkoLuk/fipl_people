@@ -17,6 +17,7 @@ from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
+from config.media import avatar_storage
 
 
 def normalize_email_address(email: str) -> str:
@@ -228,6 +229,7 @@ class Profile(models.Model):
     bio = models.TextField("о себе", blank=True)
     avatar = models.ImageField(
         "аватар",
+        storage=avatar_storage,
         upload_to=avatar_upload_path,
         max_length=255,
         blank=True,

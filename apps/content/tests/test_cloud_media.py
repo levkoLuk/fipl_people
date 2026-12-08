@@ -17,8 +17,8 @@ from config.media import UPLOAD_ERROR, YandexMediaStorage
 
 
 class FakeBucket(YandexMediaStorage):
-    def __init__(self):
-        super().__init__(bucket_name="test-bucket", querystring_expire=60, file_overwrite=False)
+    def __init__(self, bucket_name="test-bucket"):
+        super().__init__(bucket_name=bucket_name, querystring_expire=60, file_overwrite=False)
         self.objects = {}
         self._connections.connection = Mock()
         self.client = self.connection.meta.client
@@ -47,6 +47,7 @@ class FakeBucket(YandexMediaStorage):
 
 @override_settings(STORAGES={
     "default": {"BACKEND": f"{__name__}.FakeBucket"},
+    "public_media": {"BACKEND": f"{__name__}.FakeBucket", "OPTIONS": {"bucket_name": "public-bucket"}},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 })
 class CloudMediaTests(TestCase):
@@ -62,6 +63,9 @@ class CloudMediaTests(TestCase):
         storage = storages["default"]
         storage.objects.clear()
         storage.client.reset_mock()
+        public = storages["public_media"]
+        public.objects.clear()
+        public.client.reset_mock()
 
     def attachment(self, version):
         return FileAttachment.objects.create(
@@ -87,6 +91,13 @@ class CloudMediaTests(TestCase):
         attachment = self.attachment(version)
         url = reverse("content:download", args=[article.pk, attachment.pk])
         client = attachment.file.storage.client
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.assertEqual(self.client.head(url).status_code, 302)
+        client.generate_presigned_url.assert_not_called()
+        client.head_object.assert_not_called()
+        self.assertIn(attachment.file.name, storages["default"].objects)
+        self.assertNotIn(attachment.file.name, storages["public_media"].objects)
+        self.client.force_login(self.other)
         response = self.client.get(url)
         disposition = "attachment; filename*=utf-8''%D0%BA%D0%BE%D0%BD%D1%81%D0%BF%D0%B5%D0%BA%D1%82.pdf"
         self.assertEqual(response.status_code, 302)
@@ -139,6 +150,9 @@ class CloudMediaTests(TestCase):
 
     def test_avatar_visibility_and_image_headers(self):
         profile = self.set_avatar()
+        self.assertEqual(profile.avatar.storage.bucket_name, "public-bucket")
+        self.assertIn(profile.avatar.name, storages["public_media"].objects)
+        self.assertNotIn(profile.avatar.name, storages["default"].objects)
         url = reverse("accounts:avatar", args=[profile.pk])
         client = profile.avatar.storage.client
         self.assertEqual(self.client.get(url).status_code, 302)

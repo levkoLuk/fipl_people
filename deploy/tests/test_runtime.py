@@ -115,3 +115,36 @@ class TransactionTests(unittest.TestCase):
         self.job.restart.assert_not_called()
         self.start_candidate.assert_not_called()
         self.job.smoke.assert_called_once_with(OLD)
+
+
+class CloudStaticSmokeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.paths = runtime.Paths(root=root / "srv", state=root / "state")
+        env = patch.dict(os.environ, FIPLHUB_PUBLIC_HOST="app.example.invalid",
+                         YANDEX_STORAGE_PUBLIC_BUCKET="bucket")
+        env.start()
+        self.addCleanup(env.stop)
+
+    def make_release(self, sha, *, cloud_static):
+        release = self.paths.releases / sha
+        (release / "staticfiles" / "css").mkdir(parents=True)
+        (release / "staticfiles" / "css" / "style.css").write_text("x", encoding="utf-8")
+        if cloud_static:
+            (release / ".cloud-static").write_text(sha + "\n", encoding="ascii")
+
+    def test_cloud_static_probe_only_for_releases_that_published_it(self):
+        runner = Mock()
+        job = Transaction(self.paths, runner=runner)
+        old = "a" * 40
+        new = "b" * 40
+        self.make_release(old, cloud_static=False)
+        self.make_release(new, cloud_static=True)
+
+        job.smoke(old)
+        self.assertNotIn("--static-url", runner.call_args.args[0])
+
+        job.smoke(new)
+        self.assertIn("--static-url", runner.call_args.args[0])

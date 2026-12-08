@@ -187,40 +187,63 @@ if MEDIA_STORAGE == "yandex":
     from botocore.config import Config
 
     media_options = {
-        "bucket_name": "YANDEX_STORAGE_BUCKET",
+        "private_bucket": "YANDEX_STORAGE_PRIVATE_BUCKET",
+        "public_bucket": "YANDEX_STORAGE_PUBLIC_BUCKET",
         "access_key": "YANDEX_STORAGE_ACCESS_KEY_ID",
         "secret_key": "YANDEX_STORAGE_SECRET_ACCESS_KEY",
     }
     options = {key: os.getenv(env, "").strip() for key, env in media_options.items()}
     if missing := [env for key, env in media_options.items() if not options[key]]:
         raise ImproperlyConfigured("Missing Yandex media settings: " + ", ".join(missing))
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", options["bucket_name"]):
-        raise ImproperlyConfigured("YANDEX_STORAGE_BUCKET must be a bucket name, not a URL or path.")
+    for key in ("private_bucket", "public_bucket"):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", options[key]):
+            raise ImproperlyConfigured(f"{media_options[key]} must be a bucket name, not a URL or path.")
+    if options["private_bucket"] == options["public_bucket"]:
+        raise ImproperlyConfigured("Public and private media buckets must be distinct.")
     region = os.getenv("YANDEX_STORAGE_REGION", "ru-central1").strip()
     if not region:
         raise ImproperlyConfigured("YANDEX_STORAGE_REGION must not be empty.")
+    common_options = {
+        "access_key": options["access_key"],
+        "secret_key": options["secret_key"],
+        "endpoint_url": "https://storage.yandexcloud.net",
+        "region_name": region,
+        "signature_version": "s3v4",
+        "addressing_style": "path",
+        "client_config": Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
+        "default_acl": None,
+        "file_overwrite": False,
+        "object_parameters": {"CacheControl": "private, no-store"},
+        "querystring_auth": True,
+        "querystring_expire": 60,
+    }
     STORAGES["default"] = {
         "BACKEND": "config.media.YandexMediaStorage",
-        "OPTIONS": {
-            **options,
-            "endpoint_url": "https://storage.yandexcloud.net",
-            "region_name": region,
-            "signature_version": "s3v4",
-            "addressing_style": "path",
-            "client_config": Config(
-                signature_version="s3v4",
-                s3={"addressing_style": "path"},
-                request_checksum_calculation="when_required",
-                response_checksum_validation="when_required",
-            ),
-            "default_acl": None,
-            "file_overwrite": False,
-            "location": "",
-            "object_parameters": {"CacheControl": "private, no-store"},
-            "querystring_auth": True,
-            "querystring_expire": 60,
-        },
+        "OPTIONS": {**common_options, "bucket_name": options["private_bucket"]},
     }
+    STORAGES["public_media"] = {
+        "BACKEND": "config.media.YandexMediaStorage",
+        "OPTIONS": {**common_options, "bucket_name": options["public_bucket"]},
+    }
+    if os.getenv("DJANGO_STATIC_STORAGE", "yandex") == "yandex":
+        release = os.getenv("FIPLHUB_RELEASE_SHA", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", release):
+            raise ImproperlyConfigured("FIPLHUB_RELEASE_SHA must be a full lowercase commit SHA for cloud static files.")
+        STORAGES["staticfiles"] = {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                **common_options, "bucket_name": options["public_bucket"],
+                "location": f"static/{release}", "querystring_auth": False,
+                "file_overwrite": True, "object_parameters": {"CacheControl": "public, max-age=31536000, immutable"},
+            },
+        }
+    elif os.getenv("DJANGO_STATIC_STORAGE") != "local":
+        raise ImproperlyConfigured("DJANGO_STATIC_STORAGE must be 'local' or 'yandex'.")
 elif MEDIA_STORAGE != "local":
     raise ImproperlyConfigured("DJANGO_MEDIA_STORAGE must be 'local' or 'yandex'.")
 

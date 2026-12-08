@@ -65,13 +65,15 @@ jobs:
           DJANGO_ENV_FILE: /dev/null
           DJANGO_DEBUG: "false"
           DJANGO_MEDIA_STORAGE: yandex
-          YANDEX_STORAGE_BUCKET: disposable-ci-bucket
-          YANDEX_STORAGE_ACCESS_KEY_ID: disposable-ci-access-key
-          YANDEX_STORAGE_SECRET_ACCESS_KEY: disposable-ci-storage-secret
-          DJANGO_SECRET_KEY: disposable-ci-secret-key-with-more-than-fifty-random-looking-characters-89012
+          YANDEX_STORAGE_PUBLIC_BUCKET: fiplpeople-ci-pub
+          YANDEX_STORAGE_PRIVATE_BUCKET: fiplpeople-ci-prv
+          YANDEX_STORAGE_ACCESS_KEY_ID: ${{ secrets.YNDX_CI_ID }}
+          YANDEX_STORAGE_SECRET_ACCESS_KEY: ${{ secrets.YNDX_CI_SECRET }}
+          DJANGO_SECRET_KEY: disposable-ci-secret-key---DDD-with-more-than-fifty-random-looking-characters-89012DDD
           DJANGO_ALLOWED_HOSTS: ci.example.invalid
           DJANGO_CSRF_TRUSTED_ORIGINS: https://ci.example.invalid
           FIPLHUB_RELEASE_SHA: ${{ github.sha }}
+          DJANGO_STATIC_STORAGE: local
         run: |
           set -euo pipefail
           python manage.py check --deploy --fail-level WARNING

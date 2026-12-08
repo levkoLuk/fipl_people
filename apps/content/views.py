@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -32,6 +33,8 @@ def download_attachment(request, pk, file_id):
         pk=file_id,
         version__in=ArticleVersion.objects.public().filter(article_id=pk),
     )
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
     return serve_attachment(request, attachment)
 
 

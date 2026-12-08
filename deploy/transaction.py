@@ -35,8 +35,10 @@ class Transaction:
         if result.stdout.strip() != sha:
             raise DeploymentError("Requested SHA is obsolete or is outside origin/main")
 
-    def manage(self, release, *args, timeout=90):
-        env = runtime.release_environment(release.name)
+    def manage(self, release, *args, timeout=90, static_storage=None, sha=None):
+        env = runtime.release_environment(sha or release.name)
+        if static_storage:
+            env["DJANGO_STATIC_STORAGE"] = static_storage
         env["PGOPTIONS"] = "-c lock_timeout=5000 -c statement_timeout=120000"
         return self.run([str(release / ".venv/bin/python"), "manage.py", *args],
                         cwd=release, env=env, timeout=timeout).stdout
@@ -56,10 +58,12 @@ class Transaction:
             self.run(["/usr/bin/python3.12", "-m", "venv", str(build / ".venv")], timeout=90)
             self.run([str(build / ".venv/bin/python"), "-m", "pip", "--isolated", "install",
                       "--only-binary=:all:", "-r", "requirements-prod.lock"], cwd=build, timeout=300)
-            self.manage(build, "check", "--deploy", "--fail-level", "WARNING")
-            self.manage(build, "collectstatic", "--noinput")
+            self.manage(build, "check", "--deploy", "--fail-level", "WARNING", sha=sha)
+            self.manage(build, "collectstatic", "--noinput", static_storage="local", sha=sha)
             if not (build / "staticfiles/css/style.css").is_file():
                 raise DeploymentError("Collected stylesheet missing")
+            self.manage(build, "collectstatic", "--noinput", static_storage="yandex", sha=sha)
+            (build / ".cloud-static").write_text(sha + "\n", encoding="ascii")
             (build / ".complete").write_text(sha + "\n", encoding="ascii")
             build.chmod(0o755)
             runtime.publish_release(build, releases / sha)
@@ -102,6 +106,9 @@ class Transaction:
             args += ["--port", "8001"]
         else:
             args += ["--static-file", str(self.paths.releases / sha / "staticfiles/css/style.css")]
+            if (self.paths.releases / sha / ".cloud-static").is_file():
+                bucket = os.environ["YANDEX_STORAGE_PUBLIC_BUCKET"]
+                args += ["--static-url", f"https://storage.yandexcloud.net/{bucket}/static/{sha}/css/style.css"]
         self.run(args, timeout=45)
 
     def restart(self, action="restart-app"):

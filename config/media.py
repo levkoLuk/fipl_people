@@ -4,10 +4,13 @@ from boto3.exceptions import Boto3Error
 from botocore.exceptions import BotoCoreError, ClientError
 from django.contrib import messages
 from django.core.exceptions import SuspiciousFileOperation
+from django.core.files.storage import storages
 from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect
+from django.test.signals import setting_changed
 from django.utils.http import content_disposition_header
+from django.utils.functional import LazyObject, empty
 from storages.backends.s3 import S3Storage
 
 logger = logging.getLogger(__name__)
@@ -18,6 +21,26 @@ UPLOAD_ERROR = "Не удалось сохранить файл. Попробу�
 
 class MediaWriteError(Exception):
     pass
+
+
+class AvatarStorage(LazyObject):
+    def _setup(self):
+        self._wrapped = storages["public_media"] if "public_media" in storages.backends else storages["default"]
+
+
+_avatar_storage = AvatarStorage()
+
+
+def avatar_storage():
+    return _avatar_storage
+
+
+def reset_avatar_storage(*, setting, **kwargs):
+    if setting == "STORAGES":
+        _avatar_storage._wrapped = empty
+
+
+setting_changed.connect(reset_avatar_storage, dispatch_uid="config.reset_avatar_storage")
 
 
 class YandexMediaStorage(S3Storage):

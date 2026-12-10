@@ -28,11 +28,11 @@ from apps.content.forms import (
 )
 from apps.content.models import Article, ArticleVersion, FileAttachment
 from apps.content.services import (
-    InvalidStatusTransition, 
-    atomic_attachment_uploads, 
-    save_attachments,
+    InvalidStatusTransition,
+    atomic_attachment_uploads,
     create_draft_version,
     publish_version,
+    save_attachments,
     submit_for_review,
 )
 from apps.content.views import serve_attachment
@@ -280,50 +280,36 @@ def _save_version(author, source, data):
 
 def _save_bulk_materials(author, data, formset):
     """Создаёт по статье на каждую заполненную строку массовой загрузки."""
-    stored = []
     versions = []
-    try:
-        with transaction.atomic():
-            for row in formset:
-                row_data = getattr(row, "cleaned_data", None)
-                if not row_data:
-                    continue
-                uploads = row_data.get("file") or []
-                content = (row_data.get("content") or "").strip()
-                title = (row_data.get("title") or "").strip()
-                material_type = row_data.get("material_type") or data["material_type"]
-                if not (uploads or content):
-                    continue
-                if not title:
-                    title = pathlib.Path(uploads[0].name).stem
-                article = Article.objects.create(author=author)
-                version = create_draft_version(
-                    article,
-                    created_by=author,
-                    semester_discipline=data["semester_discipline"],
-                    material_type=material_type,
-                    title=title[:300],
-                    content=content,
+    with atomic_attachment_uploads() as stored:
+        for row in formset:
+            row_data = getattr(row, "cleaned_data", None)
+            if not row_data:
+                continue
+            uploads = row_data.get("file") or []
+            content = (row_data.get("content") or "").strip()
+            title = (row_data.get("title") or "").strip()
+            material_type = row_data.get("material_type") or data["material_type"]
+            if not (uploads or content):
+                continue
+            if not title:
+                title = pathlib.Path(uploads[0].name).stem
+            article = Article.objects.create(author=author)
+            version = create_draft_version(
+                article,
+                created_by=author,
+                semester_discipline=data["semester_discipline"],
+                material_type=material_type,
+                title=title[:300],
+                content=content,
+            )
+            save_attachments(version, author, uploads, stored)
+            if data["publish_now"]:
+                submit_for_review(version)
+                version = publish_version(
+                    version, moderator=author, reason="Массовая загрузка"
                 )
-                for upload in uploads:
-                    attachment = FileAttachment(
-                        version=version,
-                        uploaded_by=author,
-                        original_name=upload.name,
-                        size_bytes=upload.size,
-                    )
-                    store_upload(attachment.file, upload, stored)
-                    attachment.save()
-                if data["publish_now"]:
-                    submit_for_review(version)
-                    version = publish_version(
-                        version, moderator=author, reason="Массовая загрузка"
-                    )
-                versions.append(version)
-    except Exception:
-        for storage, name in stored:
-            delete_media(storage, name)
-        raise
+            versions.append(version)
     return versions
 
 

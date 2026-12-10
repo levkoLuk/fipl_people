@@ -12,7 +12,7 @@
 
     const ALLOWED_SUFFIX = /\.(pdf|docx|pptx|txt|md|rtf|odt|png|jpe?g|tiff?)$/i;
     const MAX_FILES = 10;
-    const MAX_BYTES = 25 * 1024 * 1024;
+    const MAX_BYTES = Number(form.dataset.aiMaxBytes) || 200 * 1024 * 1024;
     const UNDO_TIMEOUT_MS = 12000;
 
     const ui = new WeakMap();
@@ -229,9 +229,10 @@
             return `Файл «${unsupported.name}» не поддерживается. ` +
                 "Допустимы PDF, DOCX, PPTX, TXT, MD, RTF, ODT, PNG, JPG, TIFF.";
         }
-        const total = files.reduce((sum, file) => sum + file.size, 0);
-        if (total > MAX_BYTES) {
-            return "Суммарный размер файлов превышает 25 МБ.";
+        const oversized = files.find((file) => file.size > MAX_BYTES);
+        if (oversized) {
+            const limitMb = Math.round(MAX_BYTES / (1024 * 1024));
+            return `Файл «${oversized.name}» превышает ${limitMb} МБ.`;
         }
         return "";
     }

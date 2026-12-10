@@ -4,7 +4,7 @@
 <header class="page-heading">
     <p class="eyebrow">Сообщество ФИПЛ НГУ</p>
     <h1>Войти в ФИПЛХАБ</h1>
-    <p>Используйте подтверждённый Google-аккаунт <strong>@{{ allowed_email_domain }}</strong>, чтобы делиться материалами и оставлять комментарии.</p>
+    <p>Используйте подтверждённый Google-аккаунт <strong>@{{ allowed_email_domain }}</strong>, чтобы делиться материалами и оставлять комментарии. Новые аккаунты получают доступ после одобрения модератором.</p>
 </header>
 <div class="panel prose form-stack">
     {% if google_configured %}
@@ -13,8 +13,8 @@
             <button class="button button-primary" type="submit">Продолжить через Google</button>
         </form>
         <a href="https://accounts.google.com/signin/recovery">Восстановить доступ к аккаунту Google</a>
-    {% else %}<p>Для этого запуска не настроен вход через Google.</p>{% endif %}
-    <p>Посмотреть и скачать материалы можно без входа.</p>
+    {% else %}<p>Вход через Google недоступен.</p>{% endif %}
+    <p>Каталог и чтение материалов открыты без входа; скачивание доступно одобренным участникам.</p>
     <a class="text-link" href="{% url 'catalog:catalog_home' %}">Перейти в каталог →</a>
     {% url 'accounts:dashboard' as dashboard_url %}
     <a href="{% url 'admin:login' %}?next={{ next|default:dashboard_url|urlencode }}">Служебный вход для команды</a>

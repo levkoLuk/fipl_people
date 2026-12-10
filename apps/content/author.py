@@ -2,6 +2,7 @@
 
 import pathlib
 
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -80,6 +81,8 @@ def revision(request, pk, version_id):
 @never_cache
 @require_safe
 def private_download(request, pk, version_id, file_id):
+    if not request.user.has_community_access:
+        raise PermissionDenied
     attachments = FileAttachment.objects.filter(version_id=version_id, version__article_id=pk)
     if not admin.site.has_permission(request):
         attachments = attachments.filter(version__article__author=request.user)
@@ -139,6 +142,7 @@ def bulk_new_materials(request):
         "submit_label": "Загрузить материалы",
         "back_url": reverse("content:library"),
         "ai_suggestions_available": ai_suggestions_available(),
+        "ai_max_file_bytes": settings.AI_MAX_FILE_BYTES,
     })
 
 
@@ -230,6 +234,7 @@ def _edit_material(request, source=None):
         "back_url": back_url,
         "bulk_upload_url": bulk_upload_url,
         "ai_suggestions_available": ai_suggestions_available(),
+        "ai_max_file_bytes": settings.AI_MAX_FILE_BYTES,
     })
 
 

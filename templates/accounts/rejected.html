@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Заявка отклонена — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">Сообщество ФИПЛ НГУ</p>
+    <h1>Заявка отклонена</h1>
+    <p>{{ user.email }}</p>
+</header>
+<div class="panel prose form-stack">
+    <p>Модератор отклонил заявку на доступ к сообществу. Доступ к каталогу, скачиванию материалов и участию в сообществе закрыт.</p>
+    {% if user.approval_note %}
+        <h2>Причина решения</h2>
+        <p>{{ user.approval_note|linebreaks }}</p>
+    {% endif %}
+    {% if user.approval_reviewed_at %}
+        <p class="muted">Рассмотрено {{ user.approval_reviewed_at|date:'j E Y H:i' }}.</p>
+    {% endif %}
+    <p>Если вы считаете решение ошибочным, свяжитесь с командой ФИПЛХАБа: модератор может вернуть заявку на рассмотрение или одобрить её.</p>
+    <form class="action-row" method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}<button class="button button-secondary" type="submit">Выйти из аккаунта</button>
+    </form>
+</div>
+{% endblock %}

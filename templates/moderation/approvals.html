@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}Одобрение учётных записей — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">Модерация сообщества</p>
+    <h1>Одобрение учётных записей</h1>
+    <p>Новые Google-аккаунты получают доступ к каталогу и скачиванию только после решения модератора.</p>
+</header>
+
+<nav class="action-row" aria-label="Фильтр заявок">
+    <a class="button {% if status == 'pending' %}button-primary{% else %}button-secondary{% endif %}" href="{% url 'moderation:approvals' %}?status=pending">Ожидают одобрения ({{ pending_count }})</a>
+    <a class="button {% if status == 'rejected' %}button-primary{% else %}button-secondary{% endif %}" href="{% url 'moderation:approvals' %}?status=rejected">Отклонённые ({{ rejected_count }})</a>
+</nav>
+
+{% if page_obj %}
+<div class="cards">
+    {% for target in page_obj %}
+        <article class="card">
+            <h2>{{ target.email }}</h2>
+            {% if target.profile.display_name %}<p class="muted">Профиль: {{ target.profile.display_name }}</p>{% endif %}
+            <p class="material-meta">Регистрация: {{ target.date_joined|date:'j E Y H:i' }}</p>
+            {% if target.approval_note %}<p><strong>Причина:</strong> {{ target.approval_note|linebreaksbr }}</p>{% endif %}
+            {% if target.approval_reviewed_at %}<p class="muted">Рассмотрено: {{ target.approval_reviewed_at|date:'j E Y H:i' }}</p>{% endif %}
+            <div class="action-row">
+                {% if target.approval_status != 'approved' %}
+                    <form method="post" action="{% url 'moderation:approvals' %}">
+                        {% csrf_token %}<input type="hidden" name="user_id" value="{{ target.pk }}"><input type="hidden" name="action" value="approve">
+                        <button class="button button-primary" type="submit">Одобрить</button>
+                    </form>
+                {% endif %}
+                {% if target.approval_status == 'rejected' %}
+                    <form method="post" action="{% url 'moderation:approvals' %}">
+                        {% csrf_token %}<input type="hidden" name="user_id" value="{{ target.pk }}"><input type="hidden" name="action" value="reset">
+                        <button class="button button-secondary" type="submit">Вернуть на одобрение</button>
+                    </form>
+                {% endif %}
+            </div>
+            {% if target.approval_status == 'pending' %}
+                <form class="form-stack" method="post" action="{% url 'moderation:approvals' %}">
+                    {% csrf_token %}<input type="hidden" name="user_id" value="{{ target.pk }}"><input type="hidden" name="action" value="reject">
+                    <label for="note-{{ target.pk }}">Причина отклонения</label>
+                    <input id="note-{{ target.pk }}" type="text" name="note" maxlength="500" required>
+                    <button class="button button-secondary" type="submit">Отклонить</button>
+                </form>
+            {% endif %}
+        </article>
+    {% endfor %}
+</div>
+{% else %}
+    <p class="empty-state">Заявок в этой очереди нет.</p>
+{% endif %}
+{% include 'pagination.html' %}
+{% endblock %}

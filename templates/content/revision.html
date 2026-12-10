@@ -9,7 +9,7 @@
 <header class="page-heading">
     <p class="eyebrow">{{ version.get_status_display }} · Редакция {{ version.version_number }}</p>
     <h1>{{ version.title }}</h1>
-    <p>{{ version.semester_discipline.full_name }} · {{ version.material_type.name }}</p>
+    <p>{{ version.semester_discipline.full_name }} · {{ version.material_type.name }}{% if version.lesson_number %} · Занятие №{{ version.lesson_number }}{% endif %}</p>
 </header>
 <div class="detail-layout">
     <article class="panel prose">

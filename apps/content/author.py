@@ -13,9 +13,11 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from apps.content.forms import AuthorVersionForm, SubmitForReviewForm
 from apps.content.models import Article, ArticleVersion, FileAttachment
-from apps.content.services import InvalidStatusTransition, create_draft_version, submit_for_review
+from apps.content.services import (
+    InvalidStatusTransition, atomic_attachment_uploads, create_draft_version, save_attachments, submit_for_review,
+)
 from apps.content.views import serve_attachment
-from config.media import MediaWriteError, delete_media, store_upload
+from config.media import MediaWriteError
 
 
 @login_required
@@ -88,7 +90,10 @@ def edit_version(request, pk, version_id):
 
 def _edit_material(request, source=None):
     post = request.method == "POST"
-    form = AuthorVersionForm(request.POST if post else None, request.FILES if post else None, source=source)
+    form = AuthorVersionForm(
+        request.POST if post else None, request.FILES if post else None,
+        source=source,
+    )
     if post and form.is_valid():
         try:
             version = _save_draft(request.user, source, form.cleaned_data)
@@ -118,23 +123,12 @@ def _edit_material(request, source=None):
 
 
 def _save_draft(author, source, data):
-    stored = []
-    try:
-        with transaction.atomic():
-            version = _save_version(author, source, data)
-            for upload in data["uploads"]:
-                attachment = FileAttachment(
-                    version=version, uploaded_by=author, original_name=upload.name, size_bytes=upload.size,
-                )
-                store_upload(attachment.file, upload, stored)
-                attachment.save()
-            if not version.content and not version.attachments.exists():
-                raise ValidationError("Добавьте текст, ссылку или хотя бы один файл.")
-    except Exception:
-        for storage, name in stored:
-            delete_media(storage, name)
-        raise
-    return version
+    with atomic_attachment_uploads() as stored:
+        version = _save_version(author, source, data)
+        save_attachments(version, author, data["uploads"], stored)
+        if not version.content and not version.attachments.exists():
+            raise ValidationError("Добавьте текст, ссылку или хотя бы один файл.")
+        return version
 
 
 def _save_version(author, source, data):

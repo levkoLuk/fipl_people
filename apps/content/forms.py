@@ -1,4 +1,5 @@
 from django import forms
+from django.core.validators import FileExtensionValidator
 
 from apps.catalog.models import MaterialType, SemesterDiscipline
 from apps.content.models import ArticleVersion, FileAttachment
@@ -13,10 +14,11 @@ class AttachmentField(forms.FileField):
     widget = MultipleFileInput
 
     def clean(self, data, initial=None):
+        clean_file = super().clean
         if not data:
+            clean_file(data, initial)
             return []
         uploads = data if isinstance(data, (list, tuple)) else [data]
-        clean_file = super().clean
         return [clean_file(upload) for upload in uploads]
 
 
@@ -26,7 +28,7 @@ class AuthorVersionForm(forms.ModelForm):
         required=False,
         max_length=200,
         validators=[validate_attachment_size],
-        help_text="Можно выбрать несколько файлов. Они станут доступны после публикации.",
+        help_text="Можно прикрепить один или несколько файлов, например PDF или Word.",
     )
     remove_files = forms.ModelMultipleChoiceField(
         label="Исключить из этой редакции",
@@ -34,12 +36,15 @@ class AuthorVersionForm(forms.ModelForm):
         required=False,
         widget=forms.CheckboxSelectMultiple,
     )
+    field_order = ("semester_discipline", "material_type", "title", "lesson_number", "uploads", "content", "remove_files")
 
     class Meta:
         model = ArticleVersion
-        fields = ("semester_discipline", "material_type", "title", "content")
+        fields = ("semester_discipline", "material_type", "title", "lesson_number", "content")
         widgets = {"content": forms.Textarea(attrs={"rows": 9})}
-        help_texts = {"content": "Можно вставить текст и ссылки. HTML отображается обычным текстом."}
+        help_texts = {
+            "content": "Если прикреплён файл, это поле можно оставить пустым. Можно вставить текст и ссылки.",
+        }
 
     def __init__(self, *args, source=None, **kwargs):
         if source is not None:
@@ -59,6 +64,33 @@ class SubmitForReviewForm(forms.Form):
     rights_confirmed = forms.BooleanField(
         label="Я имею право распространять этот материал и все его вложения."
     )
+
+
+class TabUploadForm(SubmitForReviewForm):
+    uploads = AttachmentField(
+        label="Файлы PDF или Word",
+        max_length=200,
+        validators=[
+            FileExtensionValidator(("pdf", "doc", "docx"), message="Выберите файл PDF, DOC или DOCX."),
+            validate_attachment_size,
+        ],
+        widget=MultipleFileInput(attrs={"accept": ".pdf,.doc,.docx"}),
+        help_text="Можно выбрать несколько файлов. Названия материалов берутся из имён файлов.",
+    )
+    lesson_number = forms.IntegerField(
+        label="Номер занятия (необязательно)",
+        min_value=1,
+        max_value=2_147_483_647,
+        required=False,
+        help_text="Будет указан для всех выбранных файлов.",
+    )
+    field_order = ("uploads", "lesson_number", "rights_confirmed")
+
+    def __init__(self, *args, numbered=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["rights_confirmed"].label = "Я имею право распространять выбранные файлы."
+        if not numbered:
+            del self.fields["lesson_number"]
 
 
 class CommentForm(forms.Form):

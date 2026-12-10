@@ -1,13 +1,35 @@
 from django import forms
+from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.http import Http404
-from django.shortcuts import get_object_or_404, render
-from django.views.decorators.http import require_safe
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods, require_safe
 
-from apps.catalog.models import Discipline, Semester, SemesterDiscipline
+from apps.catalog.models import Discipline, MaterialType, Semester, SemesterDiscipline
 from apps.catalog.search import match_text
+from apps.content.forms import TabUploadForm
 from apps.content.models import ArticleVersion
+from apps.content.services import InvalidStatusTransition, submit_uploaded_materials
+from config.media import MediaWriteError
+
+
+MATERIAL_TAB_LABELS = {
+    "lektsii": "Лекции",
+    "seminary": "Семинары",
+    "dopolnitelnaya-literatura": "Доп. литература",
+    "ekzamenatsionnye-bilety": "Экзамен",
+    "kontrolnye-raboty": "Контрольные",
+}
+UPLOAD_PERMISSIONS = (
+    "content.add_article",
+    "content.add_articleversion",
+    "content.add_fileattachment",
+    "content.change_articleversion",
+)
 
 
 class SearchForm(forms.Form):
@@ -61,6 +83,25 @@ def _materials():
     return ArticleVersion.objects.for_catalog().public().order_by("-published_at", "-pk")
 
 
+def _material_tabs(materials):
+    counts = dict(materials.values_list("material_type_id").annotate(total=Count("pk")).order_by())
+    tabs = {
+        slug: {"slug": slug, "name": name, "total": 0, "upload_type": None}
+        for slug, name in MATERIAL_TAB_LABELS.items()
+    }
+    # Сохраняем вкладки других типов, если по ним уже есть публикации.
+    material_types = MaterialType.objects.filter(Q(slug__in=tabs) | Q(pk__in=counts))
+    for material_type in material_types:
+        slug = material_type.slug
+        tabs[slug] = {
+            "slug": slug,
+            "name": MATERIAL_TAB_LABELS.get(slug, material_type.name),
+            "total": counts.get(material_type.pk, 0),
+            "upload_type": material_type if material_type.is_active else None,
+        }
+    return tabs
+
+
 @require_safe
 def home(request):
     semesters = list(_semester_cards())
@@ -97,7 +138,7 @@ def disciplines_list(request):
     return render(request, "catalog/disciplines.html", {"disciplines": disciplines})
 
 
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def discipline_detail(request, slug, number=None):
     links = _catalog_links().filter(discipline__slug=slug)
     selected = get_object_or_404(links, semester__number=number) if number is not None else None
@@ -111,25 +152,69 @@ def discipline_detail(request, slug, number=None):
     if selected:
         materials = materials.filter(semester_discipline=selected)
 
-    tabs = list(
-        materials.values("material_type__slug", "material_type__name")
-        .annotate(total=Count("pk"))
-        .order_by("material_type__name")
-    )
-    selected_type = request.GET.get("type", "")
-    active_tab = next((tab for tab in tabs if tab["material_type__slug"] == selected_type), None)
+    tabs = _material_tabs(materials)
+    show_about = request.GET.get("section") == "about"
+    active_tab = None if show_about else tabs.get(request.GET.get("type"))
     if active_tab:
-        materials = materials.filter(material_type__slug=selected_type)
+        type_slug = active_tab["slug"]
+        materials = materials.filter(material_type__slug=type_slug)
+        if type_slug in MaterialType.NUMBERED_SLUGS:
+            materials = materials.order_by(F("lesson_number").asc(nulls_last=True), "-published_at", "-pk")
+
+    slot = selected or (links[0] if len(links) == 1 else None)
+    upload_type = active_tab["upload_type"] if active_tab else None
+    signed_in = request.user.is_authenticated
+    can_upload = upload_type is not None and (not signed_in or request.user.has_perms(UPLOAD_PERMISSIONS))
+    upload_url = None
+    if slot and upload_type:
+        upload_url = reverse(
+            "catalog:semester_discipline",
+            args=[slot.semester.number, discipline.slug],
+            query={"type": upload_type.slug, "upload": "1"},
+        )
+
+    post = request.method == "POST"
+    if post:
+        if selected is None or upload_url is None:
+            raise Http404("Раздел для загрузки файлов не найден")
+        if not signed_in:
+            return redirect_to_login(upload_url)
+        if not can_upload:
+            raise PermissionDenied
+
+    upload_form = None
+    if upload_url and signed_in and can_upload:
+        upload_form = TabUploadForm(
+            request.POST if post else None,
+            request.FILES if post else None,
+            numbered=upload_type.slug in MaterialType.NUMBERED_SLUGS,
+        )
+        if post and upload_form.is_valid():
+            try:
+                submit_uploaded_materials(
+                    request.user, slot, upload_type, upload_form.cleaned_data["uploads"],
+                    lesson_number=upload_form.cleaned_data.get("lesson_number"),
+                )
+            except (InvalidStatusTransition, ValidationError, MediaWriteError) as exc:
+                upload_form.add_error(None, str(exc))
+            else:
+                messages.success(request, "Файлы отправлены на проверку. После публикации они появятся в этом разделе.")
+                return redirect(upload_url)
 
     return render(request, "catalog/discipline_detail.html", {
         "discipline": discipline,
         "semester": semester,
         "links": links,
-        "tabs": tabs,
+        "tabs": tabs.values(),
         "active_tab": active_tab,
-        "total": sum(tab["total"] for tab in tabs),
-        "page_obj": Paginator(materials, 12).get_page(request.GET.get("page")),
-    })
+        "show_about": show_about,
+        "can_upload": can_upload,
+        "upload_url": upload_url,
+        "upload_form": upload_form,
+        "show_upload_form": post or request.GET.get("upload") == "1",
+        "total": sum(tab["total"] for tab in tabs.values()),
+        "page_obj": None if show_about else Paginator(materials, 12).get_page(request.GET.get("page")),
+    }, status=400 if post else 200)
 
 
 @require_safe

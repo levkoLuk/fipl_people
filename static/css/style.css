@@ -289,6 +289,10 @@ button { cursor: pointer; }
 .tabs a span { min-width: 1.4rem; padding-inline: .24rem; border-radius: .38rem; background: #e7ebf3; font-size: .78rem; text-align: center; }
 .tag { width: fit-content; padding: .18rem .5rem; border: none; background: var(--blue-pale); color: var(--blue-dark); font-size: .75rem; }
 
+.material-upload { margin-bottom: 1rem; }
+.material-upload > summary { cursor: pointer; }
+.material-upload > form { margin-top: .65rem; }
+
 .material-list, .attachment-list, .notices { display: grid; gap: .65rem; padding: 0; list-style: none; }
 .material-row, .attachment {
     display: flex;

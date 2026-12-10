@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from jose import jwt
 from jose.utils import long_to_base64
 from PIL import Image
@@ -16,7 +17,7 @@ from PIL import Image
 from apps.accounts.google import LOGIN_SESSION_KEY
 from apps.accounts.models import ExternalAccount, User
 from apps.accounts.roles import ROLE_USER, sync_roles
-from apps.testing import create_admin, create_student
+from apps.testing import create_admin, create_catalog, create_student
 
 
 @override_settings(GOOGLE_OAUTH_CLIENT_ID="test-client", GOOGLE_OAUTH_CLIENT_SECRET="test-secret")
@@ -77,6 +78,17 @@ class GoogleLoginTests(TestCase):
             self.callback(self.start("https://example.invalid/")), reverse("accounts:dashboard"), fetch_redirect_response=False,
         )
         self.assertEqual(ExternalAccount.objects.filter(user=user).count(), 1)
+
+    def test_google_login_returns_to_the_material_form_for_the_selected_tab(self):
+        semester, discipline, _, material_type = create_catalog(semester_number=5, discipline_name="Базы данных")
+        landing = reverse(
+            "catalog:semester_discipline", args=[semester.number, discipline.slug],
+            query={"type": material_type.slug, "upload": "1"},
+        )
+        login = self.client.get(reverse("accounts:login"), {"next": landing})
+        self.assertContains(login, f'name="next" value="{escape(landing)}"')
+        self.assertRedirects(self.callback(self.start(landing)), landing)
+        self.assertContains(self.client.get(landing), '<details class="material-upload" open>')
 
     def test_unverified_or_outside_domain_identity_is_rejected(self):
         for claims in ({"email_verified": False}, {"email": "outside@example.org"}, {"hd": ""}, {"nonce": "wrong"}, {"aud": "another-client"}):

@@ -19,6 +19,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.text import get_valid_filename
@@ -188,6 +189,13 @@ class ArticleVersion(models.Model):
         verbose_name="тип материала",
     )
     title = models.CharField("название", max_length=300)
+    lesson_number = models.PositiveIntegerField(
+        "номер занятия",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+        help_text="Необязательно. Определяет порядок лекций и семинаров в каталоге.",
+    )
     content = models.TextField("содержание", blank=True)
     status = models.CharField(
         "статус",
@@ -247,6 +255,10 @@ class ArticleVersion(models.Model):
             models.CheckConstraint(
                 condition=models.Q(version_number__gte=1),
                 name="article_version_number_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(lesson_number__gte=1) | models.Q(lesson_number__isnull=True),
+                name="article_version_lesson_number_positive",
             ),
             models.CheckConstraint(
                 condition=models.Q(

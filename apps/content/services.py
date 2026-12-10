@@ -12,16 +12,20 @@
 редакций одной статьи.
 """
 
+from contextlib import contextmanager
+from pathlib import Path
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.content.models import Article, ArticleVersion, Comment
+from apps.content.models import Article, ArticleVersion, Comment, FileAttachment
 from apps.moderation.models import ModerationEvent
 from apps.notifications.models import AuditLog, Notification
 from apps.notifications.services import record_audit
+from config.media import delete_media, store_upload
 
 
 class InvalidStatusTransition(Exception):
@@ -82,6 +86,7 @@ def create_draft_version(
     material_type,
     title: str,
     content: str = "",
+    lesson_number: int | None = None,
 ) -> ArticleVersion:
     """Создаёт новую редакцию статьи в статусе ``draft``."""
     return ArticleVersion.objects.create(
@@ -90,10 +95,50 @@ def create_draft_version(
         semester_discipline=semester_discipline,
         material_type=material_type,
         title=title,
+        lesson_number=lesson_number,
         content=content,
         status=ArticleVersion.Status.DRAFT,
         created_by=created_by,
     )
+
+
+@contextmanager
+def atomic_attachment_uploads():
+    """Откатывает загрузку файлов вместе с изменениями в БД при ошибке."""
+    stored = []
+    try:
+        with transaction.atomic():
+            yield stored
+    except Exception:
+        for storage, name in stored:
+            delete_media(storage, name)
+        raise
+
+
+def save_attachments(version, author, uploads, stored):
+    for upload in uploads:
+        attachment = FileAttachment(
+            version=version, uploaded_by=author, original_name=upload.name, size_bytes=upload.size,
+        )
+        store_upload(attachment.file, upload, stored)
+        attachment.save()
+
+
+def submit_uploaded_materials(author, semester_discipline, material_type, uploads, *, lesson_number=None):
+    """Отправляет каждый загруженный файл отдельным материалом на проверку."""
+    with atomic_attachment_uploads() as stored:
+        for upload in uploads:
+            article = Article.objects.create(author=author)
+            version = create_draft_version(
+                article,
+                created_by=author,
+                semester_discipline=semester_discipline,
+                material_type=material_type,
+                title=Path(upload.name).stem.strip() or upload.name,
+                lesson_number=lesson_number,
+            )
+            save_attachments(version, author, (upload,), stored)
+            submit_for_review(version)
 
 
 # ---------------------------------------------------------------------------

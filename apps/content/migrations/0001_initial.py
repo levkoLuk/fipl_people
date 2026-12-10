@@ -39,7 +39,6 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('version_number', models.PositiveIntegerField(help_text='Начинается с 1 и не повторяется в рамках статьи.', verbose_name='номер редакции')),
                 ('title', models.CharField(max_length=300, verbose_name='название')),
-                ('lesson_number', models.PositiveIntegerField(blank=True, help_text='Необязательно. Определяет порядок лекций и семинаров в каталоге.', null=True, validators=[django.core.validators.MinValueValidator(1)], verbose_name='номер занятия')),
                 ('content', models.TextField(blank=True, verbose_name='содержание')),
                 ('status', models.CharField(choices=[('draft', 'Черновик'), ('pending', 'Ожидает проверки'), ('published', 'Опубликована'), ('rejected', 'Отклонена'), ('archived', 'Архивная редакция')], default='draft', max_length=16, verbose_name='статус')),
                 ('created_at', models.DateTimeField(auto_now_add=True, verbose_name='создана')),
@@ -179,10 +178,6 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name='articleversion',
             constraint=models.CheckConstraint(condition=models.Q(('version_number__gte', 1)), name='article_version_number_positive'),
-        ),
-        migrations.AddConstraint(
-            model_name='articleversion',
-            constraint=models.CheckConstraint(condition=models.Q(('lesson_number__gte', 1), ('lesson_number__isnull', True), _connector='OR'), name='article_version_lesson_number_positive'),
         ),
         migrations.AddConstraint(
             model_name='articleversion',

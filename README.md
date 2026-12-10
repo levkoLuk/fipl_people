@@ -630,7 +630,7 @@ install -d -o fipl-deploy -g fipl-deploy -m 0755 /srv/fiplhub /srv/fiplhub/relea
 install -d -o fipl-deploy -g fipl-deploy -m 0700 /var/lib/fiplhub-deploy /var/lib/postgresql/fiplhub-backups
 install -d -o fiplhub -g fiplhub -m 0700 /var/lib/fiplhub
 install -d -o root -g root -m 0755 /var/lib/letsencrypt
-install -o root -g root -m 0644 /path/to/reviewed/deploy/{entrypoint,migration_policy,runtime,smoke,transaction}.py /usr/local/lib/fiplhub/
+install -o root -g root -m 0644 /path/to/reviewed/deploy/{entrypoint,migration_policy,classify_migrations,runtime,smoke,transaction}.py /usr/local/lib/fiplhub/
 install -o root -g root -m 0755 /path/to/reviewed/deploy/control.py /usr/local/sbin/fiplhub-control
 install -o root -g root -m 0644 /path/to/reviewed/deploy/systemd/*.service /etc/systemd/system/
 install -d -o root -g root -m 0755 /etc/systemd/system/nginx.service.d
@@ -671,6 +671,15 @@ orchestrator. Создайте root-owned
 БД: `bootstrap` связывает полный SHA со всеми метками из `showmigrations --plan`,
 а `releases` связывает полный SHA с группами `compatible`, `expand`, `backfill`.
 Для каждой записи используйте формат `app_label.migration_name`.
+
+Deploy автоматически одобряет обратно совместимые (аддитивные) миграции —
+`CreateModel`, `AddField`, `AddIndex`, `AddConstraint`, `AlterModelOptions`,
+`AlterUniqueTogether`, `AlterIndexTogether` и `AlterField`, не меняющий
+физические атрибуты колонки (тип, длина, null, unique, индекс, db_column).
+Такие миграции записи в policy не требуют. Миграции, способные сломать работу
+предыдущего релиза (`RemoveField`, `DeleteModel`, `RenameModel`/`RenameField`,
+`RemoveIndex`/`RemoveConstraint`, `RunPython`/`RunSQL`, а также `AlterField`,
+меняющий колонку), по-прежнему требуют явной записи в policy для точного SHA.
 Настройте PostgreSQL credentials и все параметры приложения в
 `/etc/fiplhub/app.env` по таблице переменных выше: `DJANGO_DEBUG=false`,
 `DJANGO_DB_ENGINE=postgresql`, `DJANGO_MEDIA_STORAGE=yandex`, реальные hosts,

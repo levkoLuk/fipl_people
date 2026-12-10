@@ -1,6 +1,6 @@
 %% FIPLPEOPLE.RU — ER-диаграмма приложения notifications
 %% Уведомления пользователей и журнал действий персонала.
-%% Источник истины: apps/notifications/models.py и миграция notifications/0001.
+%% Источник истины: apps/notifications/models.py и миграции notifications/0001, notifications/0002.
 %% verify: complete
 erDiagram
     direction LR
@@ -20,7 +20,7 @@ erDiagram
     AUDIT_LOG["notifications_auditlog · запись журнала"]:::notifications {
         bigint id PK "первичный ключ"
         bigint actor_id FK "null: автор действия, пусто для системы"
-        varchar(32) action "role_changed, user_blocked, catalog_changed, moderation_action, settings_changed, other"
+        varchar(32) action "role_changed, user_blocked, user_unblocked, user_approved, user_rejected, user_approval_reset, catalog_changed, moderation_action, settings_changed, other"
         varchar(100) object_type "метка модели, например content.articleversion"
         varchar(64) object_id "идентификатор объекта строкой"
         jsonb details "произвольные подробности"

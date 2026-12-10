@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.views import redirect_to_login
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
@@ -35,6 +35,8 @@ def download_attachment(request, pk, file_id):
     )
     if not request.user.is_authenticated:
         return redirect_to_login(request.get_full_path())
+    if not request.user.has_community_access:
+        raise PermissionDenied
     return serve_attachment(request, attachment)
 
 

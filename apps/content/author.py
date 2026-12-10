@@ -2,6 +2,7 @@
 
 import pathlib
 
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -29,12 +30,14 @@ from apps.content.forms import (
 from apps.content.models import Article, ArticleVersion, FileAttachment
 from apps.content.services import (
     InvalidStatusTransition,
+    atomic_attachment_uploads,
     create_draft_version,
     publish_version,
+    save_attachments,
     submit_for_review,
 )
 from apps.content.views import serve_attachment
-from config.media import MediaWriteError, delete_media, store_upload
+from config.media import MediaWriteError
 
 
 @login_required
@@ -78,6 +81,8 @@ def revision(request, pk, version_id):
 @never_cache
 @require_safe
 def private_download(request, pk, version_id, file_id):
+    if not request.user.has_community_access:
+        raise PermissionDenied
     attachments = FileAttachment.objects.filter(version_id=version_id, version__article_id=pk)
     if not admin.site.has_permission(request):
         attachments = attachments.filter(version__article__author=request.user)
@@ -137,6 +142,7 @@ def bulk_new_materials(request):
         "submit_label": "Загрузить материалы",
         "back_url": reverse("content:library"),
         "ai_suggestions_available": ai_suggestions_available(),
+        "ai_max_file_bytes": settings.AI_MAX_FILE_BYTES,
     })
 
 
@@ -194,7 +200,10 @@ def edit_version(request, pk, version_id):
 
 def _edit_material(request, source=None):
     post = request.method == "POST"
-    form = AuthorVersionForm(request.POST if post else None, request.FILES if post else None, source=source)
+    form = AuthorVersionForm(
+        request.POST if post else None, request.FILES if post else None,
+        source=source,
+    )
     if post and form.is_valid():
         try:
             version = _save_draft(request.user, source, form.cleaned_data)
@@ -225,27 +234,17 @@ def _edit_material(request, source=None):
         "back_url": back_url,
         "bulk_upload_url": bulk_upload_url,
         "ai_suggestions_available": ai_suggestions_available(),
+        "ai_max_file_bytes": settings.AI_MAX_FILE_BYTES,
     })
 
 
 def _save_draft(author, source, data):
-    stored = []
-    try:
-        with transaction.atomic():
-            version = _save_version(author, source, data)
-            for upload in data["uploads"]:
-                attachment = FileAttachment(
-                    version=version, uploaded_by=author, original_name=upload.name, size_bytes=upload.size,
-                )
-                store_upload(attachment.file, upload, stored)
-                attachment.save()
-            if not version.content and not version.attachments.exists():
-                raise ValidationError("Добавьте текст, ссылку или хотя бы один файл.")
-    except Exception:
-        for storage, name in stored:
-            delete_media(storage, name)
-        raise
-    return version
+    with atomic_attachment_uploads() as stored:
+        version = _save_version(author, source, data)
+        save_attachments(version, author, data["uploads"], stored)
+        if not version.content and not version.attachments.exists():
+            raise ValidationError("Добавьте текст, ссылку или хотя бы один файл.")
+        return version
 
 
 def _save_version(author, source, data):
@@ -286,50 +285,36 @@ def _save_version(author, source, data):
 
 def _save_bulk_materials(author, data, formset):
     """Создаёт по статье на каждую заполненную строку массовой загрузки."""
-    stored = []
     versions = []
-    try:
-        with transaction.atomic():
-            for row in formset:
-                row_data = getattr(row, "cleaned_data", None)
-                if not row_data:
-                    continue
-                uploads = row_data.get("file") or []
-                content = (row_data.get("content") or "").strip()
-                title = (row_data.get("title") or "").strip()
-                material_type = row_data.get("material_type") or data["material_type"]
-                if not (uploads or content):
-                    continue
-                if not title:
-                    title = pathlib.Path(uploads[0].name).stem
-                article = Article.objects.create(author=author)
-                version = create_draft_version(
-                    article,
-                    created_by=author,
-                    semester_discipline=data["semester_discipline"],
-                    material_type=material_type,
-                    title=title[:300],
-                    content=content,
+    with atomic_attachment_uploads() as stored:
+        for row in formset:
+            row_data = getattr(row, "cleaned_data", None)
+            if not row_data:
+                continue
+            uploads = row_data.get("file") or []
+            content = (row_data.get("content") or "").strip()
+            title = (row_data.get("title") or "").strip()
+            material_type = row_data.get("material_type") or data["material_type"]
+            if not (uploads or content):
+                continue
+            if not title:
+                title = pathlib.Path(uploads[0].name).stem
+            article = Article.objects.create(author=author)
+            version = create_draft_version(
+                article,
+                created_by=author,
+                semester_discipline=data["semester_discipline"],
+                material_type=material_type,
+                title=title[:300],
+                content=content,
+            )
+            save_attachments(version, author, uploads, stored)
+            if data["publish_now"]:
+                submit_for_review(version)
+                version = publish_version(
+                    version, moderator=author, reason="Массовая загрузка"
                 )
-                for upload in uploads:
-                    attachment = FileAttachment(
-                        version=version,
-                        uploaded_by=author,
-                        original_name=upload.name,
-                        size_bytes=upload.size,
-                    )
-                    store_upload(attachment.file, upload, stored)
-                    attachment.save()
-                if data["publish_now"]:
-                    submit_for_review(version)
-                    version = publish_version(
-                        version, moderator=author, reason="Массовая загрузка"
-                    )
-                versions.append(version)
-    except Exception:
-        for storage, name in stored:
-            delete_media(storage, name)
-        raise
+            versions.append(version)
     return versions
 
 

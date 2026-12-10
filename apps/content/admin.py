@@ -310,6 +310,7 @@ class ArticleVersionAdmin(ModeratedContentAdmin):
                     "title",
                     "semester_discipline",
                     "material_type",
+                    "lesson_number",
                 )
             },
         ),

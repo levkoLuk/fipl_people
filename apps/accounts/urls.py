@@ -10,6 +10,8 @@ urlpatterns = [
     path("people/<int:pk>/", views.profile, name="profile"),
     path("people/<int:pk>/avatar/", views.avatar, name="avatar"),
     path("account/", views.dashboard, name="dashboard"),
+    path("account/pending/", views.pending, name="pending"),
+    path("account/approval-rejected/", views.approval_rejected, name="approval_rejected"),
     path("account/login/", signin.login_page, name="login"),
     path("account/logout/", LogoutView.as_view(next_page=reverse_lazy("home")), name="logout"),
     path("account/google/start/", signin.google_start, name="google_start"),

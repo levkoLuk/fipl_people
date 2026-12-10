@@ -93,6 +93,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.accounts.middleware.ApprovalGateMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -326,7 +327,15 @@ AI_VISION_MODEL = os.getenv("AI_VISION_MODEL", "").strip()
 AI_VISION_BASE_URL = os.getenv("AI_VISION_BASE_URL", "").strip()
 AI_VISION_API_KEY = os.getenv("AI_VISION_API_KEY", "").strip()
 AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "30"))
-AI_MAX_FILE_BYTES = int(os.getenv("AI_MAX_FILE_BYTES", str(25 * 1024 * 1024)))
+# Предел размера одного файла для AI-подсказок. Совпадает с лимитом вложения:
+# обработка всё равно ограничена числом страниц и символов, поэтому файл,
+# допустимый при загрузке материала, должен приниматься и здесь.
+AI_MAX_FILE_BYTES = int(
+    os.getenv(
+        "AI_MAX_FILE_BYTES",
+        str(MAX_ATTACHMENT_SIZE_BYTES or 200 * 1024 * 1024),
+    )
+)
 AI_MAX_FILES = int(os.getenv("AI_MAX_FILES", "10"))
 AI_MAX_TEXT_CHARS = int(os.getenv("AI_MAX_TEXT_CHARS", "20000"))
 AI_MAX_VISION_PAGES = int(os.getenv("AI_MAX_VISION_PAGES", "3"))

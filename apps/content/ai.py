@@ -147,6 +147,12 @@ def _setting(name: str, default=None):
     return getattr(settings, name, default)
 
 
+def _max_file_bytes() -> int:
+    """Предел размера одного файла; по умолчанию совпадает с лимитом вложения."""
+    default = getattr(settings, "MAX_ATTACHMENT_SIZE_BYTES", 0) or 200 * 1024 * 1024
+    return int(_setting("AI_MAX_FILE_BYTES", default) or default)
+
+
 def _nonempty(value) -> bool:
     return bool(str(value or "").strip())
 
@@ -182,8 +188,8 @@ def _validate_files(files: list) -> None:
     max_files = int(_setting("AI_MAX_FILES", 10))
     if len(files) > max_files:
         raise AITooManyFiles(f"Можно отправить не более {max_files} файлов одновременно.")
-    max_bytes = int(_setting("AI_MAX_FILE_BYTES", 25 * 1024 * 1024))
-    total = 0
+    max_bytes = _max_file_bytes()
+    limit_mb = max_bytes / (1024 * 1024)
     for upload in files:
         name = getattr(upload, "name", "") or "файл"
         if _suffix(name) not in ALLOWED_SUFFIXES:
@@ -191,10 +197,9 @@ def _validate_files(files: list) -> None:
                 f"Файл «{name}» не поддерживается. Допустимы PDF, DOCX, PPTX, TXT, MD, "
                 "RTF, ODT, PNG, JPG, TIFF."
             )
-        total += int(getattr(upload, "size", 0) or 0)
-    if total > max_bytes:
-        limit_mb = max_bytes / (1024 * 1024)
-        raise AIFileTooLarge(f"Суммарный размер файлов превышает {limit_mb:g} МБ.")
+        size = int(getattr(upload, "size", 0) or 0)
+        if size > max_bytes:
+            raise AIFileTooLarge(f"Файл «{name}» превышает {limit_mb:g} МБ.")
 
 
 def _read_upload(upload, budget: int) -> bytes:
@@ -632,7 +637,7 @@ def suggest_description(
 
     started = time.monotonic()
     deadline = started + max(10.0, float(_setting("AI_TIMEOUT_SECONDS", 30)) * 2)
-    max_bytes = int(_setting("AI_MAX_FILE_BYTES", 25 * 1024 * 1024))
+    max_bytes = _max_file_bytes()
     max_vision_pages = max(0, int(_setting("AI_MAX_VISION_PAGES", 3)))
 
     fragments: list[str] = []
@@ -641,7 +646,7 @@ def suggest_description(
 
     for upload in uploads:
         suffix = _suffix(getattr(upload, "name", ""))
-        data = _read_upload(upload, max_bytes - total_read)
+        data = _read_upload(upload, max_bytes)
         total_read += len(data)
         filename = getattr(upload, "name", "") or "файл"
         if suffix == ".pdf":

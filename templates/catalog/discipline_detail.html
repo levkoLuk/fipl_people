@@ -12,25 +12,70 @@
 <header class="page-heading">
     <p class="eyebrow">Дисциплина{% if semester %} · {{ semester.name }}{% endif %}</p>
     <h1>{{ discipline.name }}</h1>
-    {% if discipline.description %}<p>{{ discipline.description }}</p>{% endif %}
+    {% if discipline.description and not active_tab and not show_about %}<p>{{ discipline.description }}</p>{% endif %}
 </header>
 {% if links|length > 1 %}
+{% querystring page=None upload=None as tab_query %}
 <nav class="inline-links" aria-label="Семестры дисциплины">
-    <a href="{% url 'catalog:discipline_detail' slug=discipline.slug %}"{% if not semester %} aria-current="page"{% endif %}>Все семестры</a>
+    <a href="{% url 'catalog:discipline_detail' slug=discipline.slug %}{{ tab_query }}"{% if not semester %} aria-current="page"{% endif %}>Все семестры</a>
     {% for link in links %}
-        <a href="{% url 'catalog:semester_discipline' number=link.semester.number slug=discipline.slug %}"{% if semester.pk == link.semester.pk %} aria-current="page"{% endif %}>{{ link.semester.name }}</a>
+        <a href="{% url 'catalog:semester_discipline' number=link.semester.number slug=discipline.slug %}{{ tab_query }}"{% if semester.pk == link.semester.pk %} aria-current="page"{% endif %}>{{ link.semester.name }}</a>
     {% endfor %}
 </nav>
 {% endif %}
-<div class="section-heading"><h2>Учебные материалы</h2><a class="text-link" href="{% url 'catalog:search' %}?discipline={{ discipline.slug }}{% if semester %}&amp;semester={{ semester.number }}{% endif %}">Поиск по дисциплине ↗</a></div>
-{% if tabs %}
-<nav class="tabs" aria-label="Тип материала">
-    <a href="{% querystring type=None page=None %}"{% if not active_tab %} aria-current="true"{% endif %}>Все материалы <span>{{ total }}</span></a>
+<div class="section-heading">
+    <h2>Разделы дисциплины</h2>
+    <a class="text-link" href="{% url 'catalog:search' %}?discipline={{ discipline.slug }}{% if semester %}&amp;semester={{ semester.number }}{% endif %}">Поиск по дисциплине ↗</a>
+</div>
+<nav class="tabs" aria-label="Разделы дисциплины">
     {% for tab in tabs %}
-        <a href="{% querystring type=tab.material_type__slug page=None %}"{% if tab == active_tab %} aria-current="true"{% endif %}>{{ tab.material_type__name }} <span>{{ tab.total }}</span></a>
+        <a href="{% querystring type=tab.slug section=None page=None upload=None %}"{% if tab == active_tab %} aria-current="page"{% endif %}>{{ tab.name }} <span>{{ tab.total }}</span></a>
     {% endfor %}
+    <a href="{% querystring section='about' type=None page=None upload=None %}"{% if show_about %} aria-current="page"{% endif %}>О предмете</a>
 </nav>
+<div class="section-heading">
+    {% if show_about %}
+        <h3>О предмете</h3>
+        {% if user.is_staff and perms.catalog.change_discipline %}
+            <a class="button button-primary" href="{% url 'admin:catalog_discipline_change' discipline.pk %}#id_description">
+                {% if discipline.description %}Редактировать описание{% else %}Добавить описание{% endif %}
+            </a>
+        {% endif %}
+    {% elif active_tab %}
+        <h3>{{ active_tab.name }}</h3>
+    {% else %}
+        <h3>Все материалы ({{ total }})</h3>
+    {% endif %}
+    {% if active_tab or show_about %}<a class="text-link" href="{% querystring type=None section=None page=None upload=None %}">Все материалы ({{ total }})</a>{% endif %}
+</div>
+{% if upload_form %}
+    <details class="material-upload"{% if show_upload_form %} open{% endif %}>
+        <summary class="button button-primary">Добавить материал</summary>
+        <form class="panel form-stack" method="post" action="{{ upload_url }}" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% include 'form_fields.html' with form=upload_form %}
+            <div class="action-row">
+                <button class="button button-primary" type="submit">Загрузить и отправить на проверку</button>
+            </div>
+        </form>
+    </details>
+{% elif can_upload %}
+    {% if upload_url %}
+        <div class="material-upload">
+            <a class="button button-primary" href="{% url 'accounts:login' %}?next={{ upload_url|urlencode }}">Добавить материал</a>
+        </div>
+    {% else %}
+        <p class="muted material-upload">Выберите семестр, чтобы добавить материал.</p>
+    {% endif %}
 {% endif %}
-{% include 'catalog/materials.html' with materials=page_obj %}
-{% include 'pagination.html' %}
+{% if show_about %}
+    {% if discipline.description %}
+        <div class="panel prose">{{ discipline.description|linebreaks }}</div>
+    {% else %}
+        <div class="empty-state"><p>Описание предмета пока не добавлено.</p></div>
+    {% endif %}
+{% else %}
+    {% include 'catalog/materials.html' with materials=page_obj %}
+    {% include 'pagination.html' %}
+{% endif %}
 {% endblock %}

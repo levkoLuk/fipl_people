@@ -8,10 +8,11 @@ from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from apps.accounts.forms import ProfileForm, ProfileLinkFormSet
-from apps.accounts.models import Profile
+from apps.accounts.models import Profile, User
 from apps.catalog.search import match_text
 from config.media import MediaWriteError, delete_media, deliver_media, retire_media, store_upload
 
@@ -21,7 +22,11 @@ class PeopleSearchForm(forms.Form):
 
 
 def _public_profiles():
-    return Profile.objects.filter(user__is_active=True, is_public=True).exclude(display_name="")
+    return Profile.objects.filter(
+        user__is_active=True,
+        user__approval_status=User.ApprovalStatus.APPROVED,
+        is_public=True,
+    ).exclude(display_name="")
 
 
 @require_safe
@@ -104,10 +109,50 @@ def profile_edit(request):
 @login_required
 @require_safe
 def dashboard(request):
-    return render(request, "accounts/dashboard.html", {
+    context = {
         "member": Profile.objects.filter(user=request.user).first(),
         "unread_count": request.user.notifications.filter(is_read=False).count(),
-    })
+    }
+    if request.user.has_perm("accounts.approve_user"):
+        context["pending_approvals"] = User.objects.filter(
+            approval_status=User.ApprovalStatus.PENDING,
+            is_active=True,
+            is_staff=False,
+            is_superuser=False,
+        ).count()
+    return render(request, "accounts/dashboard.html", context)
+
+
+@login_required
+@never_cache
+@require_safe
+def pending(request):
+    """Страница ожидания решения модератора."""
+    if request.user.has_community_access:
+        return redirect("accounts:dashboard")
+    if request.user.approval_status == User.ApprovalStatus.REJECTED:
+        return redirect("accounts:approval_rejected")
+    return render(
+        request,
+        "accounts/pending.html",
+        {"approval_restricted": True},
+    )
+
+
+@login_required
+@never_cache
+@require_safe
+def approval_rejected(request):
+    """Страница отклонённой заявки с причиной решения."""
+    if request.user.has_community_access:
+        return redirect("accounts:dashboard")
+    if request.user.approval_status != User.ApprovalStatus.REJECTED:
+        return redirect("accounts:pending")
+    return render(
+        request,
+        "accounts/rejected.html",
+        {"approval_restricted": True},
+    )
 
 
 @login_required

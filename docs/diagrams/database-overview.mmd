@@ -11,6 +11,10 @@ erDiagram
         boolean is_active
         boolean is_staff
         boolean is_superuser
+        varchar(16) approval_status "pending, approved, rejected"
+        text approval_note "причина решения; пусто, если не задана"
+        bigint approval_reviewed_by_id FK "null: кто рассмотрел"
+        timestamptz approval_reviewed_at "null: когда рассмотрено"
         timestamptz date_joined
         timestamptz last_login "null: последний вход"
         m2m groups "M2M: auth_group (роли)"
@@ -80,6 +84,7 @@ erDiagram
         bigint semester_discipline_id FK
         bigint material_type_id FK
         varchar(300) title
+        integer lesson_number "null: номер занятия"
         varchar(16) status "draft, pending, published, rejected, archived"
         bigint created_by_id FK
         timestamptz published_at "null: дата публикации"
@@ -176,6 +181,7 @@ erDiagram
 
     USER ||--o| PROFILE : "1:1 профиль"
     USER ||--o{ EXTERNAL_ACCOUNT : "внешние аккаунты"
+    USER |o--o{ USER : "рассмотрел заявки на одобрение"
     PROFILE ||--o{ PROFILE_LINK : "ссылки"
 
     SEMESTER ||--o{ SEMESTER_DISCIPLINE : "семестр"

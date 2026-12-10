@@ -126,6 +126,10 @@ flowchart LR
 | `email` | varchar(254) | U, U(lower) | Логин; хранится в нижнем регистре |
 | `password` | varchar(128) | | Хеш Django; у доменных пользователей непригоден (`!…`) |
 | `is_active` | boolean | | Активность; снятие флага = блокировка |
+| `approval_status` | varchar(16) | список `TextChoices` | Статус одобрения: `pending`, `approved`, `rejected`; по умолчанию `approved` |
+| `approval_note` | text | | Причина решения модератора |
+| `approval_reviewed_by_id` | bigint | FK → `accounts_user`, SET NULL, null | Кто рассмотрел заявку |
+| `approval_reviewed_at` | timestamptz | null | Когда рассмотрено |
 | `is_staff` | boolean | | Доступ в административную панель |
 | `is_superuser` | boolean | | Все права без явного назначения |
 | `first_name`, `last_name` | varchar(150) | | Служебные поля персонала |
@@ -137,6 +141,11 @@ flowchart LR
 Нормализация email выполняется в `UserManager`, `User.clean()` и `User.save()`
 функцией `normalize_email_address()`; уникальность без учёта регистра
 гарантирует индекс `lower(email)`.
+
+Новые Google-аккаунты создаются в статусе `pending` и не получают роль `USER`.
+Доступ к каталогу, скачиванию и участию в сообществе открывается после
+одобрения модератором. Существующие строки миграция помечает как `approved`;
+персонал и суперпользователи обходят проверку одобрения.
 
 ### 3.2. `accounts_externalaccount` — внешние аккаунты
 
@@ -240,6 +249,7 @@ OAuth-токены и секреты не хранятся.
 | `semester_discipline_id` | bigint | FK → `catalog_semesterdiscipline`, PROTECT | Семестр и дисциплина |
 | `material_type_id` | bigint | FK → `catalog_materialtype`, PROTECT | Тип материала |
 | `title` | varchar(300) | | Название |
+| `lesson_number` | integer | null, CHECK ≥ 1 | Номер занятия для сортировки лекций и семинаров |
 | `content` | text | | Текст |
 | `status` | varchar(16) | CHECK-список | `draft`, `pending`, `published`, `rejected`, `archived` |
 | `created_by_id` | bigint | FK → `accounts_user`, PROTECT | Автор редакции |
@@ -336,7 +346,7 @@ OAuth-токены и секреты не хранятся.
 |---|---|---|---|
 | `id` | bigint | PK | |
 | `actor_id` | bigint | FK → `accounts_user`, SET NULL, null | Автор действия |
-| `action` | varchar(32) | CHECK-список | `role_changed`, `user_blocked`, `user_unblocked`, `catalog_changed`, `moderation_action`, `settings_changed`, `other` |
+| `action` | varchar(32) | CHECK-список | `role_changed`, `user_blocked`, `user_unblocked`, `user_approved`, `user_rejected`, `user_approval_reset`, `catalog_changed`, `moderation_action`, `settings_changed`, `other` |
 | `object_type` | varchar(100) | | Метка модели |
 | `object_id` | varchar(64) | | Идентификатор объекта |
 | `details` | jsonb | | Подробности |
@@ -388,6 +398,7 @@ SQLite поле хранится как JSON-текст.
 | Связь | Кардинальность | Внешний ключ | `on_delete` |
 |---|---|---|---|
 | Пользователь → профиль | 1 : 1 | `accounts_profile.user_id` (UNIQUE) | CASCADE |
+| Пользователь → рассмотревший заявки | 1 : N (self) | `accounts_user.approval_reviewed_by_id` | SET NULL |
 | Пользователь → внешние аккаунты | 1 : N | `accounts_externalaccount.user_id` | CASCADE |
 | Профиль → ссылки | 1 : N | `accounts_profilelink.profile_id` | CASCADE |
 | Семестр ↔ дисциплина | N : M через `catalog_semesterdiscipline` | два FK | PROTECT |
@@ -469,6 +480,7 @@ CREATE UNIQUE INDEX uniq_user_email_case_insensitive
 |---|---|---|
 | `semester_number_positive` | `catalog_semester` | `number >= 1` |
 | `article_version_number_positive` | `content_articleversion` | `version_number >= 1` |
+| `article_version_lesson_number_positive` | `content_articleversion` | `lesson_number IS NULL OR lesson_number >= 1` |
 | `article_version_status_valid` | `content_articleversion` | `status IN ('draft','pending','published','rejected','archived')` |
 | `article_version_published_needs_date` | `content_articleversion` | `status <> 'published' OR published_at IS NOT NULL` |
 | `comment_no_self_parent` | `content_comment` | `NOT (parent_id = id)` |
@@ -507,6 +519,7 @@ CREATE UNIQUE INDEX uniq_user_email_case_insensitive
 | Таблица | Индекс | Поля | Назначение |
 |---|---|---|---|
 | `accounts_user` | `user_is_active_idx` | `is_active` | Активные/заблокированные |
+| `accounts_user` | `user_approval_status_idx` | `approval_status` | Очередь одобрения учётных записей |
 | `accounts_user` | `uniq_user_email_case_insensitive` | `lower(email)` | Регистронезависимый поиск и уникальность |
 | `accounts_externalaccount` | `ext_acc_user_provider_idx` | `user_id, provider` | Аккаунты пользователя |
 | `accounts_profile` | `profile_is_public_idx` | `is_public` | Каталог профилей |
@@ -728,8 +741,8 @@ stateDiagram-v2
 | Роль | Разрешений | Ключевые права |
 |---|---|---|
 | `USER` | 28 | просмотр, создание статей/редакций/комментариев, профиль, обращения |
-| `MODERATOR` | 31 | + `content.change_articleversion`, `content.change_comment`, `moderation.change_report`, `moderation.view_moderationevent`, `moderation.change_feedbackmessage` |
-| `ADMIN` | 56 | + каталог (CRUD), `accounts.add_user`/`change_user`, `auth.view_group`, `notifications.view_auditlog` |
+| `MODERATOR` | 33 | + `content.change_articleversion`, `content.change_comment`, `moderation.change_report`, `moderation.view_moderationevent`, `moderation.change_feedbackmessage`, `accounts.view_user`, `accounts.approve_user` |
+| `ADMIN` | 57 | + каталог (CRUD), `accounts.add_user`/`change_user`, `auth.view_group`, `notifications.view_auditlog` |
 
 ### 9.2. Матрица полномочий административной панели
 
@@ -737,6 +750,8 @@ stateDiagram-v2
 |---|---|---|---|---|
 | Просмотр материалов и каталога | да | да | да | да |
 | Публикация / отклонение редакций | нет | да | да | да |
+| Просмотр списка пользователей | нет | да | да | да |
+| Одобрение / отклонение заявок на доступ | нет | да | да | да |
 | Блокировка пользователей | нет | нет | да | да |
 | Назначение ролей USER/MODERATOR/ADMIN | нет | нет | да | да |
 | Изменение `is_staff` / `is_superuser` | нет | нет | **нет** | да |
@@ -769,11 +784,23 @@ python manage.py init_roles --no-prune # не удалять лишние пра
 
 Команда не назначает роли пользователям и не создаёт администраторов.
 
+### 9.5. Одобрение учётных записей
+
+Первый вход через Google создаёт учётную запись в статусе `pending` без роли
+`USER`. Пока модератор не одобрит заявку, пользователь видит только страницу
+статуса и может выйти; публичный каталог остаётся доступен гостям анонимно.
+Одобрение выполняют роль `MODERATOR` (право `accounts.approve_user`), роль
+`ADMIN` и суперпользователи — в Django Admin и на странице
+`/moderation/approvals/`. Переходы статуса выполняет
+`apps/accounts/services.py`, он же создаёт уведомление `SYSTEM` и запись
+журнала действий. Отклонение не блокирует и не удаляет учётную запись: заявку
+можно вернуть на одобрение.
+
 ---
 
 ## 10. Общая ER-диаграмма
 
-Полная диаграмма всех 17 прикладных моделей. Исходный файл —
+Полная диаграмма всех 19 прикладных моделей. Исходный файл —
 [`diagrams/database-overview.mmd`](diagrams/database-overview.mmd); блок ниже
 вставляется из него без изменений и проверяется тестом.
 
@@ -791,6 +818,10 @@ erDiagram
         boolean is_active
         boolean is_staff
         boolean is_superuser
+        varchar(16) approval_status "pending, approved, rejected"
+        text approval_note "причина решения; пусто, если не задана"
+        bigint approval_reviewed_by_id FK "null: кто рассмотрел"
+        timestamptz approval_reviewed_at "null: когда рассмотрено"
         timestamptz date_joined
         timestamptz last_login "null: последний вход"
         m2m groups "M2M: auth_group (роли)"
@@ -860,6 +891,7 @@ erDiagram
         bigint semester_discipline_id FK
         bigint material_type_id FK
         varchar(300) title
+        integer lesson_number "null: номер занятия"
         varchar(16) status "draft, pending, published, rejected, archived"
         bigint created_by_id FK
         timestamptz published_at "null: дата публикации"
@@ -956,6 +988,7 @@ erDiagram
 
     USER ||--o| PROFILE : "1:1 профиль"
     USER ||--o{ EXTERNAL_ACCOUNT : "внешние аккаунты"
+    USER |o--o{ USER : "рассмотрел заявки на одобрение"
     PROFILE ||--o{ PROFILE_LINK : "ссылки"
 
     SEMESTER ||--o{ SEMESTER_DISCIPLINE : "семестр"
@@ -1094,13 +1127,17 @@ python manage.py runserver
 |---|---|---|
 | `accounts` | `0001_initial` | `User`, `ExternalAccount`, `Profile`, `ProfileLink` |
 | `accounts` | `0002_user_email_case_insensitive_unique` | нормализация email + индекс `lower(email)` |
+| `accounts` | `0003_profile_avatar_storage` | хранилище аватаров профиля |
+| `accounts` | `0004_alter_user_options_user_approval_note_and_more` | статус одобрения, причина, проверяющий и индекс `user_approval_status_idx`, право `approve_user` |
 | `catalog` | `0001_initial` | `Semester`, `Discipline`, `SemesterDiscipline`, `MaterialType` |
 | `catalog` | `0002_initial_material_types` | 9 типов материалов (данные) |
 | `content` | `0001_initial` | `Article`, `ArticleVersion`, `FileAttachment`, `Comment` |
 | `content` | `0002_attachment_validators_and_pending_unique` | валидатор размера файла + `uniq_pending_version_per_article` |
+| `content` | `0003_lesson_number` | необязательный номер занятия в редакции |
 | `moderation` | `0001_initial` | `ModerationEvent`, `Report`, `FeedbackMessage` |
 | `moderation` | `0002_status_check_constraints` | CHECK-домены статусов жалоб и обращений |
 | `notifications` | `0001_initial` | `Notification`, `AuditLog` |
+| `notifications` | `0002_alter_auditlog_action` | действия `user_approved`, `user_rejected`, `user_approval_reset` |
 
 ### 12.4. Обновление существующей базы второго этапа
 

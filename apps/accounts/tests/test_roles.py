@@ -174,6 +174,15 @@ class PermissionCoverageTests(TestCase):
                     & {"auth.add_group", "auth.change_group", "auth.delete_group"}
                 )
 
+    def test_moderator_can_approve_users_but_not_edit_them(self):
+        permissions = {
+            f"{p.content_type.app_label}.{p.codename}"
+            for p in resolve_permissions(ROLE_PERMISSIONS[ROLE_MODERATOR])
+        }
+        self.assertIn("accounts.view_user", permissions)
+        self.assertIn("accounts.approve_user", permissions)
+        self.assertNotIn("accounts.change_user", permissions)
+
     def test_user_cannot_manage_catalog(self):
         permissions = {
             f"{p.content_type.app_label}.{p.codename}"

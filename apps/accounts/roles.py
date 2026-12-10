@@ -79,6 +79,10 @@ USER_PERMISSIONS: dict[str, tuple[str, ...]] = {
 
 #: Дополнительные права роли MODERATOR (права USER наследуются).
 MODERATOR_PERMISSIONS: dict[str, tuple[str, ...]] = {
+    "accounts": (
+        "view_user",
+        "approve_user",
+    ),
     "content": (
         "change_articleversion",
         "change_comment",

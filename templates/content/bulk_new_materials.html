@@ -8,7 +8,7 @@
     <h1>{{ title }}</h1>
     {% if description %}<p>{{ description }}</p>{% endif %}
 </header>
-<form class="panel form-stack" method="post" enctype="multipart/form-data" id="bulk-material-form" data-formset-prefix="{{ formset.prefix }}"{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}"{% endif %}>
+<form class="panel form-stack" method="post" enctype="multipart/form-data" id="bulk-material-form" data-formset-prefix="{{ formset.prefix }}"{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}" data-ai-max-bytes="{{ ai_max_file_bytes }}"{% endif %}>
     {% csrf_token %}
     {{ form.non_field_errors }}
     {% for field in form.visible_fields %}

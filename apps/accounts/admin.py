@@ -16,7 +16,7 @@
   профилю и войти под ним.
 """
 
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import GroupAdmin as DjangoGroupAdmin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import Group
@@ -27,7 +27,8 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.forms import DomainUserCreationForm, ProfileForm, UserCreationForm, UserUpdateForm
 from apps.accounts.models import ExternalAccount, Profile, ProfileLink, User
-from apps.accounts.roles import ROLE_ADMIN, ROLE_MODERATOR, ROLE_NAMES, ROLE_USER
+from apps.accounts.roles import ROLE_ADMIN, ROLE_MODERATOR, ROLE_NAMES, ROLE_USER, RoleSyncError
+from apps.accounts.services import approve_user, reject_user, reset_approval
 from apps.notifications.models import AuditLog
 from apps.notifications.services import record_audit
 from config.media import MediaAdminMixin, retire_media, store_upload
@@ -136,16 +137,25 @@ class UserAdmin(DjangoUserAdmin):
     list_display = (
         "email",
         "roles_display",
+        "approval_status",
         "is_active",
         "is_staff",
         "is_superuser",
         "date_joined",
         "last_login",
     )
-    list_filter = ("is_active", "is_staff", "is_superuser", "groups")
+    list_filter = ("approval_status", "is_active", "is_staff", "is_superuser", "groups")
     search_fields = ("email", "profile__display_name")
-    readonly_fields = ("last_login", "date_joined")
+    readonly_fields = (
+        "last_login",
+        "date_joined",
+        "approval_status",
+        "approval_note",
+        "approval_reviewed_by",
+        "approval_reviewed_at",
+    )
     filter_horizontal = ("groups", "user_permissions")
+    actions = ("approve_selected", "reject_selected", "reset_approval_selected")
     fieldsets = (
         (None, {"fields": ("email", "password")}),
         (
@@ -161,6 +171,17 @@ class UserAdmin(DjangoUserAdmin):
                     "is_superuser",
                     "groups",
                     "user_permissions",
+                )
+            },
+        ),
+        (
+            _("Одобрение"),
+            {
+                "fields": (
+                    "approval_status",
+                    "approval_note",
+                    "approval_reviewed_by",
+                    "approval_reviewed_at",
                 )
             },
         ),
@@ -214,6 +235,17 @@ class UserAdmin(DjangoUserAdmin):
             (None, {"fields": account_fields}),
             (_("Профиль"), {"fields": ("first_name", "last_name")}),
             (_("Права"), {"fields": ("is_active", "roles")}),
+            (
+                _("Одобрение"),
+                {
+                    "fields": (
+                        "approval_status",
+                        "approval_note",
+                        "approval_reviewed_by",
+                        "approval_reviewed_at",
+                    )
+                },
+            ),
             (_("Даты"), {"fields": ("last_login", "date_joined")}),
         )
 
@@ -240,6 +272,76 @@ class UserAdmin(DjangoUserAdmin):
     @admin.display(description="роли")
     def roles_display(self, obj: User) -> str:
         return ", ".join(sorted(obj.role_names)) or "—"
+
+    # ------------------------------------------------------------------
+    # Одобрение учётных записей
+    # ------------------------------------------------------------------
+
+    def has_approve_user_permission(self, request) -> bool:
+        return bool(request.user.has_perm("accounts.approve_user"))
+
+    @admin.action(
+        permissions=["approve_user"],
+        description="Одобрить выбранные учётные записи",
+    )
+    def approve_selected(self, request, queryset) -> None:
+        targets = queryset.filter(is_staff=False, is_superuser=False).exclude(
+            approval_status=User.ApprovalStatus.APPROVED
+        )
+        count = 0
+        for target in targets:
+            try:
+                approve_user(target, actor=request.user)
+            except RoleSyncError as exc:
+                self.message_user(request, str(exc), messages.ERROR)
+                return
+            count += 1
+        self.message_user(
+            request, f"Одобрено учётных записей: {count}.", messages.SUCCESS
+        )
+
+    @admin.action(
+        permissions=["approve_user"],
+        description="Отклонить выбранные учётные записи",
+    )
+    def reject_selected(self, request, queryset) -> None:
+        targets = queryset.filter(
+            is_staff=False,
+            is_superuser=False,
+            approval_status=User.ApprovalStatus.PENDING,
+        )
+        count = 0
+        for target in targets:
+            reject_user(
+                target, actor=request.user, note="Отклонено модератором."
+            )
+            count += 1
+        self.message_user(
+            request, f"Отклонено учётных записей: {count}.", messages.SUCCESS
+        )
+
+    @admin.action(
+        permissions=["approve_user"],
+        description="Вернуть выбранные учётные записи на одобрение",
+    )
+    def reset_approval_selected(self, request, queryset) -> None:
+        targets = queryset.filter(
+            is_staff=False,
+            is_superuser=False,
+            approval_status__in=[
+                User.ApprovalStatus.APPROVED,
+                User.ApprovalStatus.REJECTED,
+            ],
+        )
+        count = 0
+        for target in targets:
+            reset_approval(target, actor=request.user)
+            count += 1
+        self.message_user(
+            request,
+            f"Возвращено на одобрение: {count}.",
+            messages.SUCCESS,
+        )
 
     # ------------------------------------------------------------------
     # Сохранение

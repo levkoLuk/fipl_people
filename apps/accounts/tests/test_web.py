@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from jose import jwt
 from jose.utils import long_to_base64
 from PIL import Image
@@ -16,8 +17,8 @@ from PIL import Image
 from apps.accounts.google import LOGIN_SESSION_KEY
 from apps.accounts.models import ExternalAccount, User
 from apps.accounts.roles import ROLE_USER, sync_roles
-from apps.testing import create_admin, create_student
-
+from apps.accounts.services import approve_user
+from apps.testing import create_admin, create_catalog, create_student, create_user
 
 @override_settings(GOOGLE_OAUTH_CLIENT_ID="test-client", GOOGLE_OAUTH_CLIENT_SECRET="test-secret")
 class GoogleLoginTests(TestCase):
@@ -67,16 +68,51 @@ class GoogleLoginTests(TestCase):
 
     def test_domain_account_is_created_and_linked_once(self):
         landing = reverse("accounts:profile_edit")
-        self.assertRedirects(self.callback(self.start(landing)), landing, fetch_redirect_response=False)
+        self.assertRedirects(
+            self.callback(self.start(landing)),
+            reverse("accounts:pending"),
+            fetch_redirect_response=False,
+        )
         user = User.objects.get(email="student@g.nsu.ru")
         self.assertFalse(user.has_usable_password())
-        self.assertEqual(user.role_names, {ROLE_USER})
+        self.assertEqual(user.approval_status, User.ApprovalStatus.PENDING)
+        self.assertEqual(user.role_names, set())
         self.assertTrue(user.external_accounts.get().email_verified)
+        self.assertRedirects(
+            self.client.get(reverse("accounts:dashboard")),
+            reverse("accounts:pending"),
+            fetch_redirect_response=False,
+        )
+        approve_user(user)
+        user.refresh_from_db()
+        self.assertEqual(user.role_names, {ROLE_USER})
+        self.client.post(reverse("accounts:logout"))
+        self.assertRedirects(
+            self.callback(self.start(landing)), landing, fetch_redirect_response=False,
+        )
         self.client.post(reverse("accounts:logout"))
         self.assertRedirects(
             self.callback(self.start("https://example.invalid/")), reverse("accounts:dashboard"), fetch_redirect_response=False,
         )
         self.assertEqual(ExternalAccount.objects.filter(user=user).count(), 1)
+
+    def test_google_login_returns_to_the_material_form_for_the_selected_tab(self):
+        semester, discipline, _, material_type = create_catalog(semester_number=5, discipline_name="Базы данных")
+        landing = reverse(
+            "catalog:semester_discipline", args=[semester.number, discipline.slug],
+            query={"type": material_type.slug, "upload": "1"},
+        )
+        login = self.client.get(reverse("accounts:login"), {"next": landing})
+        self.assertContains(login, f'name="next" value="{escape(landing)}"')
+        self.assertRedirects(
+            self.callback(self.start(landing)),
+            reverse("accounts:pending"),
+            fetch_redirect_response=False,
+        )
+        approve_user(User.objects.get(email="student@g.nsu.ru"))
+        self.client.post(reverse("accounts:logout"))
+        self.assertRedirects(self.callback(self.start(landing)), landing)
+        self.assertContains(self.client.get(landing), '<details class="material-upload" open>')
 
     def test_unverified_or_outside_domain_identity_is_rejected(self):
         for claims in ({"email_verified": False}, {"email": "outside@example.org"}, {"hd": ""}, {"nonce": "wrong"}, {"aud": "another-client"}):
@@ -105,6 +141,20 @@ class GoogleLoginTests(TestCase):
         self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
         self.assertContains(self.client.get(response.url), "Учётная запись заблокирована.")
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_rejected_account_can_sign_in_and_sees_rejected_page(self):
+        user = create_user(
+            "student@g.nsu.ru", approval_status=User.ApprovalStatus.REJECTED
+        )
+        ExternalAccount.objects.create(
+            user=user, provider_uid="test-google-user", email_verified=True
+        )
+        self.assertRedirects(
+            self.callback(self.start()),
+            reverse("accounts:approval_rejected"),
+            fetch_redirect_response=False,
+        )
+        self.assertContains(self.client.get(reverse("accounts:approval_rejected")), "Заявка отклонена")
 
     def test_admin_can_prepare_a_domain_account_for_its_first_google_login(self):
         admin = create_admin(is_staff=True)
@@ -163,3 +213,21 @@ class ProfileWebTests(TestCase):
             profile.save(update_fields=["is_public"])
             self.assertEqual(self.client.get(person_url).status_code, 404)
             self.assertEqual(self.client.get(avatar_url).status_code, 404)
+
+    def test_pending_and_rejected_profiles_are_not_public(self):
+        for email, status in (
+            ("pending-profile@g.nsu.ru", User.ApprovalStatus.PENDING),
+            ("rejected-profile@g.nsu.ru", User.ApprovalStatus.REJECTED),
+        ):
+            with self.subTest(status=status):
+                user = create_user(email, approval_status=status)
+                user.profile.display_name = f"Скрытый {status}"
+                user.profile.save(update_fields=["display_name"])
+                page = self.client.get(reverse("accounts:people"), {"q": "СКРЫТЫЙ"})
+                self.assertNotContains(page, user.profile.display_name)
+                self.assertEqual(
+                    self.client.get(
+                        reverse("accounts:profile", args=[user.profile.pk])
+                    ).status_code,
+                    404,
+                )

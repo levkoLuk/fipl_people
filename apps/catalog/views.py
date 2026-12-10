@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from apps.catalog.models import Discipline, MaterialType, Semester, SemesterDiscipline
 from apps.catalog.search import match_text
+from apps.content.ai import ai_suggestions_available
 from apps.content.forms import TabUploadForm
 from apps.content import rag
 from apps.content.models import ArticleVersion
@@ -194,17 +195,24 @@ def discipline_detail(request, slug, number=None):
             request.POST if post else None,
             request.FILES if post else None,
             numbered=upload_type.slug in MaterialType.NUMBERED_SLUGS,
+            can_publish=request.user.can_publish_immediately,
         )
         if post and upload_form.is_valid():
+            publish_now = upload_form.cleaned_data.get("publish_now", False)
             try:
                 submit_uploaded_materials(
                     request.user, slot, upload_type, upload_form.cleaned_data["uploads"],
                     lesson_number=upload_form.cleaned_data.get("lesson_number"),
+                    content=upload_form.cleaned_data.get("content", ""),
+                    publish_now=publish_now,
                 )
             except (InvalidStatusTransition, ValidationError, MediaWriteError) as exc:
                 upload_form.add_error(None, str(exc))
             else:
-                messages.success(request, "Файлы отправлены на проверку. После публикации они появятся в этом разделе.")
+                if publish_now:
+                    messages.success(request, "Файлы опубликованы в каталоге.")
+                else:
+                    messages.success(request, "Файлы отправлены на проверку. После публикации они появятся в этом разделе.")
                 return redirect(upload_url)
 
     return render(request, "catalog/discipline_detail.html", {
@@ -218,6 +226,8 @@ def discipline_detail(request, slug, number=None):
         "upload_url": upload_url,
         "upload_form": upload_form,
         "show_upload_form": post or request.GET.get("upload") == "1",
+        "ai_suggestions_available": ai_suggestions_available(),
+        "ai_max_file_bytes": settings.AI_MAX_FILE_BYTES,
         "total": sum(tab["total"] for tab in tabs.values()),
         "page_obj": None if show_about else Paginator(materials, 12).get_page(request.GET.get("page")),
     }, status=400 if post else 200)

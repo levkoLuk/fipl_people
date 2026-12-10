@@ -189,6 +189,13 @@ class User(AbstractUser):
 
         return self.is_superuser or self.has_role(ROLE_MODERATOR, ROLE_ADMIN)
 
+    @property
+    def can_publish_immediately(self) -> bool:
+        """Право публиковать материалы без отдельной проверки (администраторы)."""
+        from apps.accounts.roles import ROLE_ADMIN
+
+        return self.is_superuser or self.has_role(ROLE_ADMIN)
+
     def block(self) -> None:
         """Блокирует учётную запись, сохраняя связанные данные."""
         self.is_active = False

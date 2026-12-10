@@ -200,13 +200,20 @@ def edit_version(request, pk, version_id):
 
 def _edit_material(request, source=None):
     post = request.method == "POST"
+    can_publish = request.user.can_publish_immediately
     form = AuthorVersionForm(
         request.POST if post else None, request.FILES if post else None,
-        source=source,
+        source=source, can_publish=can_publish,
     )
     if post and form.is_valid():
+        publish_now = form.cleaned_data.get("publish_now", False)
         try:
             version = _save_draft(request.user, source, form.cleaned_data)
+            if publish_now:
+                submit_for_review(version)
+                version = publish_version(
+                    version, moderator=request.user, reason="Публикация при добавлении"
+                )
         except ValidationError as exc:
             form.add_error(None, exc)
         except InvalidStatusTransition as exc:
@@ -214,7 +221,10 @@ def _edit_material(request, source=None):
         except MediaWriteError as exc:
             form.add_error(None, str(exc))
         else:
-            messages.success(request, "Черновик сохранён. Теперь его можно отправить на проверку.")
+            if publish_now:
+                messages.success(request, "Материал опубликован.")
+            else:
+                messages.success(request, "Черновик сохранён. Теперь его можно отправить на проверку.")
             return redirect("content:revision", version.article_id, version.pk)
 
     title = "Новый материал"
@@ -229,8 +239,12 @@ def _edit_material(request, source=None):
         "form": form,
         "title": title,
         "section": "Мои материалы",
-        "description": "Материал появится в каталоге только после проверки модератором.",
-        "submit_label": "Сохранить черновик",
+        "description": (
+            "Отметьте «Опубликовать сразу», чтобы материал попал в каталог без проверки."
+            if can_publish
+            else "Материал появится в каталоге только после проверки модератором."
+        ),
+        "submit_label": "Сохранить материал" if can_publish else "Сохранить черновик",
         "back_url": back_url,
         "bulk_upload_url": bulk_upload_url,
         "ai_suggestions_available": ai_suggestions_available(),
@@ -306,6 +320,7 @@ def _save_bulk_materials(author, data, formset):
                 semester_discipline=data["semester_discipline"],
                 material_type=material_type,
                 title=title[:300],
+                lesson_number=row_data.get("lesson_number"),
                 content=content,
             )
             save_attachments(version, author, uploads, stored)

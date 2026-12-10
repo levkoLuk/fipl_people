@@ -348,6 +348,24 @@ class AISuggestFormTests(TestCase):
         self.assertContains(response, 'data-ai-max-bytes="209715200"')
         self.assertContains(response, "js/ai-suggest.js")
 
+    def test_tab_upload_form_renders_ai_controls_and_content_field(self):
+        semester, discipline, _, lecture = self.catalog
+        tab = reverse(
+            "catalog:semester_discipline",
+            args=[semester.number, discipline.slug],
+            query={"type": lecture.slug},
+        )
+        self.client.force_login(self.author)
+        response = self.client.get(tab)
+        self.assertEqual(response.status_code, 200)
+        fields = list(response.context["upload_form"].fields)
+        self.assertEqual(fields[0], "ai_enabled")
+        self.assertIn("content", fields)
+        self.assertContains(response, 'name="ai_enabled"')
+        self.assertContains(response, "checked")
+        self.assertContains(response, 'data-ai-suggest-url="' + reverse("content:ai_suggest") + '"')
+        self.assertContains(response, "js/ai-suggest.js")
+
     @override_settings(AI_ENABLED=False)
     def test_toggle_and_script_hidden_when_not_configured(self):
         self.client.force_login(self.author)

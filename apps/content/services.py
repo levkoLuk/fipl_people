@@ -129,8 +129,20 @@ def save_attachments(version, author, uploads, stored):
         attachment.save()
 
 
-def submit_uploaded_materials(author, semester_discipline, material_type, uploads, *, lesson_number=None):
-    """Отправляет каждый загруженный файл отдельным материалом на проверку."""
+def submit_uploaded_materials(
+    author,
+    semester_discipline,
+    material_type,
+    uploads,
+    *,
+    lesson_number=None,
+    content="",
+    publish_now=False,
+):
+    """Отправляет каждый загруженный файл отдельным материалом на проверку.
+
+    Если ``publish_now`` включён, материал публикуется сразу после отправки.
+    """
     with atomic_attachment_uploads() as stored:
         for upload in uploads:
             article = Article.objects.create(author=author)
@@ -141,9 +153,12 @@ def submit_uploaded_materials(author, semester_discipline, material_type, upload
                 material_type=material_type,
                 title=Path(upload.name).stem.strip() or upload.name,
                 lesson_number=lesson_number,
+                content=content,
             )
             save_attachments(version, author, (upload,), stored)
             submit_for_review(version)
+            if publish_now:
+                publish_version(version, moderator=author, reason="Публикация при загрузке")
 
 
 # ---------------------------------------------------------------------------

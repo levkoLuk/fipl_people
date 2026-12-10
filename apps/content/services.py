@@ -12,6 +12,9 @@
 редакций одной статьи.
 """
 
+import logging
+
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
@@ -22,6 +25,8 @@ from apps.content.models import Article, ArticleVersion, Comment
 from apps.moderation.models import ModerationEvent
 from apps.notifications.models import AuditLog, Notification
 from apps.notifications.services import record_audit
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidStatusTransition(Exception):
@@ -131,6 +136,50 @@ def submit_for_review(version: ArticleVersion) -> ArticleVersion:
     return locked
 
 
+def _register_rag_callbacks(version: ArticleVersion, archived_ids: list[int]) -> None:
+    """Планирует индексацию после коммита; сеть не вызывается в транзакции.
+
+    Обработчики ловят все исключения: сбой RAG не должен ломать публикацию.
+    """
+    from apps.content import rag
+
+    if not rag.rag_available():
+        return
+
+    version_id = version.pk
+    archived = list(archived_ids)
+
+    def index_published() -> None:
+        try:
+            if not rag.rag_available():
+                return
+            fresh = ArticleVersion.objects.filter(pk=version_id).first()
+            if fresh is None:
+                return
+            rag.index_version(
+                fresh,
+                budget_seconds=int(getattr(settings, "RAG_PUBLISH_BUDGET_SECONDS", 45)),
+                max_pages=int(getattr(settings, "RAG_PUBLISH_MAX_PAGES", 20)),
+                max_file_bytes=int(
+                    getattr(settings, "RAG_PUBLISH_MAX_FILE_BYTES", 50 * 1024 * 1024)
+                ),
+            )
+        except Exception:  # pragma: no cover - защита от любых сбоев публикации
+            logger.warning(
+                "RAG: индексация при публикации не удалась (version=%s)", version_id
+            )
+
+    def prune_archived() -> None:
+        try:
+            rag.delete_version_chunks(archived)
+        except Exception:  # pragma: no cover - защита от любых сбоев публикации
+            logger.warning("RAG: не удалось удалить фрагменты архивных редакций")
+
+    transaction.on_commit(index_published)
+    if archived:
+        transaction.on_commit(prune_archived)
+
+
 @transaction.atomic
 def publish_version(
     version: ArticleVersion,
@@ -171,13 +220,20 @@ def publish_version(
     now = timezone.now()
 
     # 3. Архивируем действующую редакцию до публикации новой.
-    archived_count = (
+    archived_ids = list(
         ArticleVersion.objects.filter(
             article_id=article.pk,
             status=ArticleVersion.Status.PUBLISHED,
         )
         .exclude(pk=version.pk)
-        .update(status=ArticleVersion.Status.ARCHIVED)
+        .values_list("pk", flat=True)
+    )
+    archived_count = (
+        ArticleVersion.objects.filter(pk__in=archived_ids).update(
+            status=ArticleVersion.Status.ARCHIVED
+        )
+        if archived_ids
+        else 0
     )
     if archived_count > 1:  # pragma: no cover - защита от рассогласования данных
         raise InvalidStatusTransition(
@@ -220,6 +276,7 @@ def publish_version(
         obj=version,
         details={"action": "publish", "article_id": version.article_id},
     )
+    _register_rag_callbacks(version, archived_ids)
     return version
 
 

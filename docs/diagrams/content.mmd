@@ -53,6 +53,33 @@ erDiagram
         timestamptz updated_at
     }
 
+    CONTENT_CHUNK["content_contentchunk · фрагмент для RAG"]:::content {
+        bigint id PK "первичный ключ"
+        bigint version_id FK "редакция-владелец"
+        bigint attachment_id FK "null: вложение-источник"
+        varchar(32) source_kind "article, attachment_text, pdf_page, image"
+        integer chunk_index "порядковый номер фрагмента"
+        integer page_number "null: страница PDF"
+        text text "текст для сниппета; пусто для изображений"
+        vector(1536) embedding "эмбеддинг; HNSW cosine index"
+        varchar(100) embedding_model "модель эмбеддинга"
+        integer dimensions "размерность; всегда 1536"
+        varchar(64) content_hash "SHA-256 содержимого и модели"
+        timestamptz created_at
+    }
+
+    VERSION_INDEX_STATE["content_versionindexstate · состояние индексации"]:::content {
+        bigint id PK "первичный ключ"
+        bigint version_id FK, UK "редакция; одна запись на редакцию"
+        varchar(16) status "pending, indexing, partial, indexed, failed, skipped"
+        text error "безопасное описание ошибки"
+        integer attempts "число неудачных попыток"
+        integer chunks_total "всего фрагментов"
+        integer chunks_done "обработано фрагментов"
+        timestamptz indexed_at "null: дата успешной индексации"
+        timestamptz updated_at
+    }
+
     USER["accounts_user · пользователь"]:::external {
         bigint id PK "внешняя сущность приложения accounts"
         varchar(254) email UK
@@ -76,6 +103,9 @@ erDiagram
     MATERIAL_TYPE ||--o{ ARTICLE_VERSION : "типизирует"
     ARTICLE ||--|{ ARTICLE_VERSION : "состоит из редакций"
     ARTICLE_VERSION ||--o{ FILE_ATTACHMENT : "содержит файлы"
+    ARTICLE_VERSION ||--o{ CONTENT_CHUNK : "индексируется во фрагменты"
+    ARTICLE_VERSION ||--o| VERSION_INDEX_STATE : "имеет состояние индексации"
+    FILE_ATTACHMENT |o--o{ CONTENT_CHUNK : "даёт фрагменты"
     ARTICLE ||--o{ COMMENT : "обсуждается в"
     COMMENT |o--o{ COMMENT : "имеет ответы"
 

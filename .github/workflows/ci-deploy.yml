@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_DB: fiplhub_ci
           POSTGRES_USER: fiplhub_ci
@@ -45,6 +45,20 @@ jobs:
       - name: Install locked runtime
         run: |
           python -m pip install --only-binary=:all: -r requirements-prod.lock
+      - name: Enable pgvector in CI databases
+        env:
+          PGPASSWORD: disposable-ci-password
+        run: |
+          python - <<'PY'
+          import psycopg
+          for dbname in ("template1", "fiplhub_ci"):
+              with psycopg.connect(
+                  f"host=127.0.0.1 port=5432 dbname={dbname} "
+                  "user=fiplhub_ci password=disposable-ci-password"
+              ) as conn:
+                  conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                  conn.commit()
+          PY
       - name: Validate dependencies, models and diagrams
         run: |
           python -m pip check

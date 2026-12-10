@@ -253,12 +253,17 @@ def _image_to_data_url(data: bytes, filename: str = "") -> str:
         ) from exc
 
 
-def _render_pdf_page(page) -> bytes:
+def _render_pdf_page(
+    page,
+    *,
+    dpi: int = PDF_RENDER_DPI,
+    max_dimension: int = PDF_RENDER_MAX_DIMENSION,
+) -> bytes:
     width, height = page.get_size()
-    scale = PDF_RENDER_DPI / 72.0
+    scale = dpi / 72.0
     longest = max(width, height) or 1
-    if longest * scale > PDF_RENDER_MAX_DIMENSION:
-        scale = PDF_RENDER_MAX_DIMENSION / longest
+    if longest * scale > max_dimension:
+        scale = max_dimension / longest
     scale = max(scale, 0.05)
     bitmap = page.render(scale=scale, fill_color=(255, 255, 255, 255))
     try:
@@ -269,7 +274,7 @@ def _render_pdf_page(page) -> bytes:
     finally:
         bitmap.close()
     try:
-        return _encode_jpeg(image, PDF_RENDER_MAX_DIMENSION)
+        return _encode_jpeg(image, max_dimension)
     finally:
         image.close()
 

@@ -80,7 +80,7 @@ class Command(BaseCommand):
                 version,
                 max_pages=int(getattr(settings, "RAG_MAX_PDF_PAGES", 300)),
                 max_file_bytes=int(
-                    getattr(settings, "RAG_MAX_FILE_BYTES", 200 * 1024 * 1024)
+                    getattr(settings, "RAG_MAX_FILE_BYTES", 400 * 1024 * 1024)
                 ),
             )
             counts[state.status] = counts.get(state.status, 0) + 1

@@ -12,7 +12,7 @@
 
     const ALLOWED_SUFFIX = /\.(pdf|docx|pptx|txt|md|rtf|odt|png|jpe?g|tiff?)$/i;
     const MAX_FILES = 10;
-    const MAX_BYTES = Number(form.dataset.aiMaxBytes) || 200 * 1024 * 1024;
+    const MAX_BYTES = Number(form.dataset.aiMaxBytes) || 400 * 1024 * 1024;
     const UNDO_TIMEOUT_MS = 12000;
 
     const ui = new WeakMap();

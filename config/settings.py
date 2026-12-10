@@ -310,7 +310,7 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = int(
 
 # Ограничение размера одного прикреплённого файла (байт).
 MAX_ATTACHMENT_SIZE_BYTES = int(
-    os.getenv("MAX_ATTACHMENT_SIZE_BYTES", str(200 * 1024 * 1024))
+    os.getenv("MAX_ATTACHMENT_SIZE_BYTES", str(400 * 1024 * 1024))
 )
 
 # ---------------------------------------------------------------------------
@@ -333,13 +333,19 @@ AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "30"))
 AI_MAX_FILE_BYTES = int(
     os.getenv(
         "AI_MAX_FILE_BYTES",
-        str(MAX_ATTACHMENT_SIZE_BYTES or 200 * 1024 * 1024),
+        str(MAX_ATTACHMENT_SIZE_BYTES or 400 * 1024 * 1024),
     )
 )
 AI_MAX_FILES = int(os.getenv("AI_MAX_FILES", "10"))
 AI_MAX_TEXT_CHARS = int(os.getenv("AI_MAX_TEXT_CHARS", "20000"))
 AI_MAX_VISION_PAGES = int(os.getenv("AI_MAX_VISION_PAGES", "3"))
 AI_MAX_SUMMARY_CHARS = int(os.getenv("AI_MAX_SUMMARY_CHARS", "400"))
+# Для больших файлов в AI отправляется только выборка: несколько страниц,
+# изображений и тысяч символов, чтобы не перегружать запрос.
+AI_LARGE_FILE_BYTES = int(os.getenv("AI_LARGE_FILE_BYTES", str(25 * 1024 * 1024)))
+AI_LARGE_FILE_SAMPLE_CHARS = int(os.getenv("AI_LARGE_FILE_SAMPLE_CHARS", "4000"))
+AI_LARGE_FILE_SAMPLE_PAGES = int(os.getenv("AI_LARGE_FILE_SAMPLE_PAGES", "3"))
+AI_LARGE_FILE_READ_BYTES = int(os.getenv("AI_LARGE_FILE_READ_BYTES", str(64 * 1024)))
 
 # ---------------------------------------------------------------------------
 # Семантический поиск (RAG) по опубликованным материалам
@@ -383,7 +389,7 @@ RAG_TEXT_CHUNK_CHARS = int(os.getenv("RAG_TEXT_CHUNK_CHARS", "1500"))
 RAG_TEXT_OVERLAP_CHARS = int(os.getenv("RAG_TEXT_OVERLAP_CHARS", "200"))
 RAG_PDF_DPI = int(os.getenv("RAG_PDF_DPI", "120"))
 RAG_IMAGE_MAX_DIMENSION = int(os.getenv("RAG_IMAGE_MAX_DIMENSION", "1600"))
-RAG_MAX_FILE_BYTES = int(os.getenv("RAG_MAX_FILE_BYTES", str(200 * 1024 * 1024)))
+RAG_MAX_FILE_BYTES = int(os.getenv("RAG_MAX_FILE_BYTES", str(400 * 1024 * 1024)))
 RAG_MAX_PDF_PAGES = int(os.getenv("RAG_MAX_PDF_PAGES", "300"))
 RAG_PUBLISH_MAX_PAGES = int(os.getenv("RAG_PUBLISH_MAX_PAGES", "20"))
 RAG_PUBLISH_MAX_FILE_BYTES = int(

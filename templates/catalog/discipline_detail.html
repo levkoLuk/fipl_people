@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ discipline.name }} — ФИПЛХАБ{% endblock %}
 
@@ -51,7 +52,7 @@
 {% if upload_form %}
     <details class="material-upload"{% if show_upload_form %} open{% endif %}>
         <summary class="button button-primary">Добавить материал</summary>
-        <form class="panel form-stack" method="post" action="{{ upload_url }}" enctype="multipart/form-data">
+        <form class="panel form-stack" method="post" action="{{ upload_url }}" enctype="multipart/form-data"{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}" data-ai-max-bytes="{{ ai_max_file_bytes }}"{% endif %}>
             {% csrf_token %}
             {% include 'form_fields.html' with form=upload_form %}
             <div class="action-row">
@@ -78,4 +79,5 @@
     {% include 'catalog/materials.html' with materials=page_obj %}
     {% include 'pagination.html' %}
 {% endif %}
+{% if upload_form and ai_suggestions_available %}<script src="{% static 'js/ai-suggest.js' %}" defer></script>{% endif %}
 {% endblock %}

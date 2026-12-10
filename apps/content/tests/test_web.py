@@ -120,7 +120,10 @@ class HubWebTests(TestCase):
         }, follow=True)
         self.assertRedirects(response, upload_url)
         self.assertContains(response, '<details class="material-upload" open>')
-        self.assertEqual(list(response.context["upload_form"].fields), ["uploads", "rights_confirmed"])
+        expected_fields = ["uploads", "content", "publish_now", "rights_confirmed"]
+        if "ai_enabled" in response.context["upload_form"].fields:
+            expected_fields.insert(0, "ai_enabled")
+        self.assertEqual(list(response.context["upload_form"].fields), expected_fields)
 
         with TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
             files = {"Список для чтения.PDF": b"%PDF-1.4\n", "Пособие.docx": b"Word document", "Задание.doc": b"Old Word"}
@@ -158,6 +161,52 @@ class HubWebTests(TestCase):
                 self.assertNotContains(guest.get(other_tab), version.title)
                 download = reverse("content:download", args=[version.article_id, attachment.pk])
                 self.assertEqual(b"".join(self.client.get(download).streaming_content), files[attachment.original_name])
+
+    def test_admin_can_publish_uploaded_files_immediately(self):
+        semester, discipline, _, lecture = self.catalog
+        tab = reverse("catalog:semester_discipline", args=[semester.number, discipline.slug], query={"type": lecture.slug})
+        upload_url = tab + "&upload=1"
+        admin = create_admin(is_staff=True)
+        self.client.force_login(admin)
+        with TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
+            response = self.client.post(upload_url, {
+                "rights_confirmed": "on",
+                "publish_now": "on",
+                "content": "Общее описание для файлов",
+                "uploads": [SimpleUploadedFile("lecture.pdf", b"%PDF-1.4\n")],
+            }, follow=True)
+            self.assertRedirects(response, upload_url)
+            self.assertContains(response, "Файлы опубликованы в каталоге.")
+
+        version = ArticleVersion.objects.get(article__author=admin)
+        self.assertEqual(version.status, ArticleVersion.Status.PUBLISHED)
+        self.assertEqual(version.content, "Общее описание для файлов")
+
+    def test_publish_now_is_hidden_from_non_admins(self):
+        semester, discipline, _, lecture = self.catalog
+        tab = reverse("catalog:semester_discipline", args=[semester.number, discipline.slug], query={"type": lecture.slug})
+        self.client.force_login(self.author)
+        upload_form = self.client.get(tab).context["upload_form"]
+        self.assertNotIn("publish_now", upload_form.fields)
+
+        single_form = self.client.get(reverse("content:new_material")).context["form"]
+        self.assertNotIn("publish_now", single_form.fields)
+
+    def test_admin_can_publish_new_material_immediately(self):
+        _, _, slot, material_type = self.catalog
+        admin = create_admin()
+        self.client.force_login(admin)
+        with TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
+            response = self.client.post(reverse("content:new_material"), {
+                "semester_discipline": slot.pk,
+                "material_type": material_type.pk,
+                "title": "Опубликовано сразу",
+                "content": "Текст материала",
+                "publish_now": "on",
+            })
+        self.assertEqual(response.status_code, 302)
+        version = ArticleVersion.objects.get(article__author=admin)
+        self.assertEqual(version.status, ArticleVersion.Status.PUBLISHED)
 
     def test_upload_rejects_invalid_files_and_rolls_back_the_batch_on_storage_failure(self):
         semester, discipline, _, lecture = self.catalog

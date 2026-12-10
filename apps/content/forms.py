@@ -55,7 +55,21 @@ class AuthorVersionForm(forms.ModelForm):
         required=False,
         widget=forms.CheckboxSelectMultiple,
     )
-    field_order = ("semester_discipline", "material_type", "title", "lesson_number", "uploads", "content", "remove_files")
+    publish_now = forms.BooleanField(
+        label="Опубликовать сразу",
+        required=False,
+        help_text="Если отмечено, материал попадёт в каталог без отдельной проверки.",
+    )
+    field_order = (
+        "semester_discipline",
+        "material_type",
+        "title",
+        "lesson_number",
+        "uploads",
+        "content",
+        "remove_files",
+        "publish_now",
+    )
 
     class Meta:
         model = ArticleVersion
@@ -65,12 +79,14 @@ class AuthorVersionForm(forms.ModelForm):
             "content": "Если прикреплён файл, это поле можно оставить пустым. Можно вставить текст и ссылки.",
         }
 
-    def __init__(self, *args, source=None, **kwargs):
+    def __init__(self, *args, source=None, can_publish=False, **kwargs):
         if source is not None:
             kwargs["initial"] = {name: getattr(source, name) for name in self.Meta.fields}
         super().__init__(*args, **kwargs)
         if not ai_suggestions_available():
             self.fields.pop("ai_enabled", None)
+        if not can_publish:
+            self.fields.pop("publish_now", None)
         self.fields["semester_discipline"].queryset = SemesterDiscipline.objects.filter(
             semester__is_active=True, discipline__is_active=True
         ).select_related("semester", "discipline")
@@ -129,6 +145,13 @@ class BulkMaterialRowForm(forms.Form):
         empty_label=None,
         help_text="Меняется вместе с общим типом; можно выбрать другой для отдельного материала.",
     )
+    lesson_number = forms.IntegerField(
+        label="Номер занятия",
+        min_value=1,
+        max_value=2_147_483_647,
+        required=False,
+        help_text="Необязательно. Определяет порядок лекций и семинаров в каталоге.",
+    )
     content = forms.CharField(
         label="Содержание",
         required=False,
@@ -142,6 +165,7 @@ class BulkMaterialRowForm(forms.Form):
         validators=[validate_attachment_size],
         help_text="Можно выбрать несколько файлов или оставить пустым, если добавлено содержание.",
     )
+    field_order = ("title", "material_type", "lesson_number", "file", "content")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -192,6 +216,7 @@ class SubmitForReviewForm(forms.Form):
 
 
 class TabUploadForm(SubmitForReviewForm):
+    ai_enabled = _ai_enabled_field()
     uploads = AttachmentField(
         label="Файлы PDF или Word",
         max_length=200,
@@ -209,13 +234,35 @@ class TabUploadForm(SubmitForReviewForm):
         required=False,
         help_text="Будет указан для всех выбранных файлов.",
     )
-    field_order = ("uploads", "lesson_number", "rights_confirmed")
+    content = forms.CharField(
+        label="Содержание",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text="Необязательно: общее описание для выбранных файлов. AI может предложить текст.",
+    )
+    publish_now = forms.BooleanField(
+        label="Опубликовать сразу",
+        required=False,
+        help_text="Если отмечено, материалы попадут в каталог без отдельной проверки.",
+    )
+    field_order = (
+        "ai_enabled",
+        "uploads",
+        "lesson_number",
+        "content",
+        "publish_now",
+        "rights_confirmed",
+    )
 
-    def __init__(self, *args, numbered=False, **kwargs):
+    def __init__(self, *args, numbered=False, can_publish=False, **kwargs):
         super().__init__(*args, **kwargs)
+        if not ai_suggestions_available():
+            self.fields.pop("ai_enabled", None)
         self.fields["rights_confirmed"].label = "Я имею право распространять выбранные файлы."
         if not numbered:
             del self.fields["lesson_number"]
+        if not can_publish:
+            del self.fields["publish_now"]
 
 
 class CommentForm(forms.Form):

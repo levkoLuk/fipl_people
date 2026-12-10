@@ -16,7 +16,9 @@ from apps.content.ai import (
     _extract_pptx,
     _extract_rtf,
     _image_to_data_url,
+    _large_file_limits,
     _payload_content,
+    _sample_indices,
 )
 from apps.catalog.models import MaterialType
 from apps.content.models import ArticleVersion
@@ -38,7 +40,7 @@ AI_CONFIG = {
     "AI_VISION_BASE_URL": "",
     "AI_VISION_API_KEY": "",
     "AI_TIMEOUT_SECONDS": 30,
-    "AI_MAX_FILE_BYTES": 200 * 1024 * 1024,
+    "AI_MAX_FILE_BYTES": 400 * 1024 * 1024,
     "AI_MAX_FILES": 10,
     "AI_MAX_TEXT_CHARS": 20000,
     "AI_MAX_VISION_PAGES": 3,
@@ -89,12 +91,35 @@ def build_docx(text="Текст из документа Word."):
     return buffer.getvalue()
 
 
+def build_docx_paragraphs(texts):
+    import docx
+
+    document = docx.Document()
+    for text in texts:
+        document.add_paragraph(text)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
 def build_pptx(text="Текст из презентации."):
     from pptx import Presentation
 
     presentation = Presentation()
     slide = presentation.slides.add_slide(presentation.slide_layouts[5])
     slide.shapes.title.text = text
+    buffer = io.BytesIO()
+    presentation.save(buffer)
+    return buffer.getvalue()
+
+
+def build_pptx_slides(texts):
+    from pptx import Presentation
+
+    presentation = Presentation()
+    for text in texts:
+        slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+        slide.shapes.title.text = text
     buffer = io.BytesIO()
     presentation.save(buffer)
     return buffer.getvalue()
@@ -279,6 +304,37 @@ class AISuggestEndpointTests(TestCase):
         self.assertIn("Первый фрагмент", prompt)
         self.assertIn("Второй фрагмент", prompt)
 
+    @override_settings(
+        AI_LARGE_FILE_BYTES=100,
+        AI_LARGE_FILE_SAMPLE_CHARS=50,
+        AI_LARGE_FILE_READ_BYTES=1000,
+    )
+    @patch("apps.content.ai.requests.post")
+    def test_large_text_file_sends_only_a_sample_to_ai(self, post):
+        post.return_value = chat_response(SUMMARY)
+        self.client.force_login(self.author)
+        response = self.post_files(
+            [text_upload("large.txt", text="A" * 120 + "TAILMARKER")]
+        )
+        self.assertEqual(response.status_code, 200)
+        prompt = post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertIn("A" * 50, prompt)
+        self.assertNotIn("TAILMARKER", prompt)
+
+    @override_settings(AI_MAX_TEXT_CHARS=20)
+    @patch("apps.content.ai._summarize", return_value=SUMMARY)
+    def test_batch_text_is_capped_before_the_summary(self, summarize):
+        self.client.force_login(self.author)
+        response = self.post_files(
+            [
+                text_upload("one.txt", "x" * 100),
+                text_upload("two.txt", "y" * 100),
+            ]
+        )
+        self.assertEqual(response.status_code, 200)
+        combined = summarize.call_args.args[0]
+        self.assertLessEqual(len(combined), 20)
+
     @patch("apps.content.ai.requests.post")
     def test_provider_non_200_returns_502(self, post):
         post.return_value = chat_response("", status_code=500)
@@ -335,7 +391,7 @@ class AISuggestFormTests(TestCase):
         self.assertContains(response, 'name="ai_enabled"')
         self.assertContains(response, "checked")
         self.assertContains(response, 'data-ai-suggest-url="' + reverse("content:ai_suggest") + '"')
-        self.assertContains(response, 'data-ai-max-bytes="209715200"')
+        self.assertContains(response, 'data-ai-max-bytes="419430400"')
         self.assertContains(response, "js/ai-suggest.js")
 
     def test_bulk_form_renders_toggle_first_and_script(self):
@@ -345,7 +401,25 @@ class AISuggestFormTests(TestCase):
         self.assertEqual(list(response.context["form"].fields)[0], "ai_enabled")
         self.assertContains(response, 'name="ai_enabled"')
         self.assertContains(response, 'data-ai-suggest-url="' + reverse("content:ai_suggest") + '"')
-        self.assertContains(response, 'data-ai-max-bytes="209715200"')
+        self.assertContains(response, 'data-ai-max-bytes="419430400"')
+        self.assertContains(response, "js/ai-suggest.js")
+
+    def test_tab_upload_form_renders_ai_controls_and_content_field(self):
+        semester, discipline, _, lecture = self.catalog
+        tab = reverse(
+            "catalog:semester_discipline",
+            args=[semester.number, discipline.slug],
+            query={"type": lecture.slug},
+        )
+        self.client.force_login(self.author)
+        response = self.client.get(tab)
+        self.assertEqual(response.status_code, 200)
+        fields = list(response.context["upload_form"].fields)
+        self.assertEqual(fields[0], "ai_enabled")
+        self.assertIn("content", fields)
+        self.assertContains(response, 'name="ai_enabled"')
+        self.assertContains(response, "checked")
+        self.assertContains(response, 'data-ai-suggest-url="' + reverse("content:ai_suggest") + '"')
         self.assertContains(response, "js/ai-suggest.js")
 
     @override_settings(AI_ENABLED=False)
@@ -414,6 +488,36 @@ class AIExtractionTests(SimpleTestCase):
     def test_png_to_data_url(self):
         data_url = _image_to_data_url(build_png(), "scan.png")
         self.assertTrue(data_url.startswith("data:image/jpeg;base64,"))
+
+    def test_sample_indices_are_evenly_distributed(self):
+        self.assertEqual(_sample_indices(0, 3), [])
+        self.assertEqual(_sample_indices(2, 3), [0, 1])
+        self.assertEqual(_sample_indices(5, 3), [0, 2, 4])
+        self.assertEqual(_sample_indices(10, 3), [0, 4, 9])
+        self.assertEqual(_sample_indices(10, 1), [0])
+
+    @override_settings(
+        AI_LARGE_FILE_BYTES=100,
+        AI_LARGE_FILE_SAMPLE_CHARS=50,
+        AI_LARGE_FILE_SAMPLE_PAGES=2,
+    )
+    def test_large_file_limits_apply_only_above_threshold(self):
+        self.assertEqual(_large_file_limits(100), (None, None))
+        self.assertEqual(_large_file_limits(101), (50, 2))
+
+    def test_docx_sampling_caps_text(self):
+        data = build_docx_paragraphs(
+            ["Первая часть материала. " * 5, "Вторая часть материала. " * 5, "ХВОСТ"]
+        )
+        text = _extract_docx(data, "doc.docx", max_chars=30)
+        self.assertLessEqual(len(text), 30)
+        self.assertNotIn("ХВОСТ", text)
+
+    def test_pptx_sampling_limits_slides(self):
+        data = build_pptx_slides(["Слайд один", "Слайд два", "Слайд три"])
+        text = _extract_pptx(data, "deck.pptx", slide_limit=1)
+        self.assertIn("Слайд один", text)
+        self.assertNotIn("Слайд два", text)
 
     def test_payload_content_accepts_text_parts(self):
         payload = {

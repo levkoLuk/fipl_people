@@ -38,6 +38,7 @@ class BulkMaterialUploadTests(TestCase):
             data[f"form-{index}-title"] = row.get("title", "")
             data[f"form-{index}-content"] = row.get("content", "")
             data[f"form-{index}-material_type"] = row.get("material_type", "")
+            data[f"form-{index}-lesson_number"] = row.get("lesson_number", "")
             files = row.get("file")
             if files:
                 names = files if isinstance(files, (list, tuple)) else [files]
@@ -160,6 +161,35 @@ class BulkMaterialUploadTests(TestCase):
         )
         self.assertEqual(versions[0].material_type_id, global_type.pk)
         self.assertEqual(versions[1].material_type_id, self.seminar_type.pk)
+
+    def test_bulk_page_exposes_lesson_number_like_single_material_form(self):
+        self.client.force_login(self.moderator)
+        response = self.client.get(reverse("content:bulk_new_materials"))
+        self.assertContains(response, 'name="form-0-lesson_number"')
+        self.assertEqual(
+            list(response.context["formset"].forms[0].fields),
+            ["title", "material_type", "lesson_number", "file", "content"],
+        )
+
+    def test_row_saves_its_lesson_number(self):
+        self.client.force_login(self.moderator)
+        with TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
+            response = self.client.post(
+                reverse("content:bulk_new_materials"),
+                self.bulk_payload([
+                    {"file": "lecture.txt", "lesson_number": 3},
+                    {"file": "seminar.txt", "lesson_number": 1},
+                    {"file": "extra.txt"},
+                ]),
+            )
+            self.assertRedirects(response, reverse("content:library"))
+
+        versions = list(
+            ArticleVersion.objects.filter(article__author=self.moderator).order_by("pk")
+        )
+        self.assertEqual(
+            [version.lesson_number for version in versions], [3, 1, None]
+        )
 
     def test_privileged_user_can_publish_immediately(self):
         self.client.force_login(self.admin)

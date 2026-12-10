@@ -719,7 +719,7 @@ def build_chunks(
     """
     size = int(_setting("RAG_TEXT_CHUNK_CHARS", 1500))
     overlap = int(_setting("RAG_TEXT_OVERLAP_CHARS", 200))
-    absolute_file_cap = int(_setting("RAG_MAX_FILE_BYTES", 200 * 1024 * 1024))
+    absolute_file_cap = int(_setting("RAG_MAX_FILE_BYTES", 400 * 1024 * 1024))
     absolute_page_cap = int(_setting("RAG_MAX_PDF_PAGES", 300))
     image_mode = image_embedding_enabled()
     truncated = False
@@ -901,7 +901,7 @@ def index_version(
             max_file_bytes=int(
                 max_file_bytes
                 if max_file_bytes is not None
-                else _setting("RAG_MAX_FILE_BYTES", 200 * 1024 * 1024)
+                else _setting("RAG_MAX_FILE_BYTES", 400 * 1024 * 1024)
             ),
         )
         total = len(chunks)

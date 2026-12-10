@@ -149,8 +149,46 @@ def _setting(name: str, default=None):
 
 def _max_file_bytes() -> int:
     """Предел размера одного файла; по умолчанию совпадает с лимитом вложения."""
-    default = getattr(settings, "MAX_ATTACHMENT_SIZE_BYTES", 0) or 200 * 1024 * 1024
+    default = getattr(settings, "MAX_ATTACHMENT_SIZE_BYTES", 0) or 400 * 1024 * 1024
     return int(_setting("AI_MAX_FILE_BYTES", default) or default)
+
+
+def _large_file_threshold() -> int:
+    return int(_setting("AI_LARGE_FILE_BYTES", 25 * 1024 * 1024) or 0)
+
+
+def _is_large_file(size: int) -> bool:
+    threshold = _large_file_threshold()
+    return threshold > 0 and size > threshold
+
+
+def _large_file_limits(size: int) -> tuple[int | None, int | None]:
+    """Возвращает (символы, страницы) для выборки из большого файла.
+
+    Для файлов не больше ``AI_LARGE_FILE_BYTES`` ограничения не применяются.
+    """
+    if not _is_large_file(size):
+        return None, None
+    chars = int(_setting("AI_LARGE_FILE_SAMPLE_CHARS", 4000))
+    pages = int(_setting("AI_LARGE_FILE_SAMPLE_PAGES", 3))
+    return (chars if chars > 0 else None), (pages if pages > 0 else None)
+
+
+def _sample_indices(total: int, limit: int | None) -> list[int]:
+    """Выбирает не больше ``limit`` равномерно распределённых индексов."""
+    if total <= 0:
+        return []
+    if limit is None or limit <= 0 or total <= limit:
+        return list(range(total))
+    if limit == 1:
+        return [0]
+    return sorted({round(index * (total - 1) / (limit - 1)) for index in range(limit)})
+
+
+def _truncate(text: str, max_chars: int | None) -> str:
+    if max_chars is None or max_chars <= 0 or len(text) <= max_chars:
+        return text
+    return text[:max_chars]
 
 
 def _nonempty(value) -> bool:
@@ -212,6 +250,18 @@ def _read_upload(upload, budget: int) -> bytes:
         pass
     if len(data) > budget:
         raise AIFileTooLarge()
+    return data
+
+
+def _read_upload_prefix(upload, budget: int) -> bytes:
+    """Читает только начало файла для выборки из больших текстовых файлов."""
+    if budget <= 0:
+        return b""
+    data = upload.read(budget)
+    try:
+        upload.seek(0)
+    except (AttributeError, OSError, ValueError):
+        pass
     return data
 
 
@@ -284,7 +334,14 @@ def _render_pdf_page(
         image.close()
 
 
-def _extract_pdf(data: bytes, filename: str, max_pages: int) -> tuple[str, list[str]]:
+def _extract_pdf(
+    data: bytes,
+    filename: str,
+    max_pages: int,
+    *,
+    max_chars: int | None = None,
+    page_limit: int | None = None,
+) -> tuple[str, list[str]]:
     try:
         import pypdfium2 as pdfium
     except ImportError as exc:  # pragma: no cover - зависит от окружения
@@ -298,7 +355,7 @@ def _extract_pdf(data: bytes, filename: str, max_pages: int) -> tuple[str, list[
     candidates: list[tuple[int, int]] = []
     try:
         page_count = len(document)
-        for index in range(page_count):
+        for index in _sample_indices(page_count, page_limit):
             page = document[index]
             try:
                 textpage = page.get_textpage()
@@ -334,10 +391,16 @@ def _extract_pdf(data: bytes, filename: str, max_pages: int) -> tuple[str, list[
         raise AIUnsupportedFile(f"Не удалось прочитать PDF «{filename}».") from exc
     finally:
         document.close()
-    return "\n\n".join(texts), image_urls
+    return _truncate("\n\n".join(texts), max_chars), image_urls
 
 
-def _extract_docx(data: bytes, filename: str) -> str:
+def _extract_docx(
+    data: bytes,
+    filename: str,
+    *,
+    max_chars: int | None = None,
+    max_blocks: int | None = None,
+) -> str:
     _guard_archive(data, filename)
     try:
         import docx
@@ -348,16 +411,48 @@ def _extract_docx(data: bytes, filename: str) -> str:
     except Exception as exc:
         raise AIUnsupportedFile(f"Не удалось прочитать DOCX «{filename}».") from exc
 
-    lines = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                if cell.text.strip():
-                    lines.append(cell.text)
-    return "\n".join(lines)
+    lines: list[str] = []
+    total = 0
+    limit_reached = False
+    for paragraph in document.paragraphs:
+        text = paragraph.text
+        if not text.strip():
+            continue
+        lines.append(text)
+        total += len(text)
+        if (max_blocks is not None and len(lines) >= max_blocks) or (
+            max_chars is not None and total >= max_chars
+        ):
+            limit_reached = True
+            break
+    if not limit_reached:
+        for table in document.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    text = cell.text
+                    if not text.strip():
+                        continue
+                    lines.append(text)
+                    total += len(text)
+                    if (max_blocks is not None and len(lines) >= max_blocks) or (
+                        max_chars is not None and total >= max_chars
+                    ):
+                        limit_reached = True
+                        break
+                if limit_reached:
+                    break
+            if limit_reached:
+                break
+    return _truncate("\n".join(lines), max_chars)
 
 
-def _extract_pptx(data: bytes, filename: str) -> str:
+def _extract_pptx(
+    data: bytes,
+    filename: str,
+    *,
+    max_chars: int | None = None,
+    slide_limit: int | None = None,
+) -> str:
     _guard_archive(data, filename)
     try:
         from pptx import Presentation
@@ -368,20 +463,32 @@ def _extract_pptx(data: bytes, filename: str) -> str:
     except Exception as exc:
         raise AIUnsupportedFile(f"Не удалось прочитать PPTX «{filename}».") from exc
 
+    slides = presentation.slides
     lines: list[str] = []
-    for slide in presentation.slides:
+    total = 0
+    limit_reached = False
+    for index in _sample_indices(len(slides), slide_limit):
+        slide = slides[index]
         for shape in slide.shapes:
             if getattr(shape, "has_text_frame", False):
                 for paragraph in shape.text_frame.paragraphs:
                     text = "".join(run.text for run in paragraph.runs)
                     if text.strip():
                         lines.append(text)
+                        total += len(text)
             if getattr(shape, "has_table", False):
                 for row in shape.table.rows:
                     for cell in row.cells:
-                        if cell.text.strip():
-                            lines.append(cell.text)
-    return "\n".join(lines)
+                        text = cell.text
+                        if text.strip():
+                            lines.append(text)
+                            total += len(text)
+            if max_chars is not None and total >= max_chars:
+                limit_reached = True
+                break
+        if limit_reached:
+            break
+    return _truncate("\n".join(lines), max_chars)
 
 
 def _extract_plain_text(data: bytes) -> str:
@@ -393,18 +500,29 @@ def _extract_plain_text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def _extract_rtf(data: bytes, filename: str) -> str:
+def _extract_rtf(
+    data: bytes,
+    filename: str,
+    *,
+    max_chars: int | None = None,
+) -> str:
     try:
         from striprtf.striprtf import rtf_to_text
     except ImportError as exc:  # pragma: no cover - зависит от окружения
         raise AIExtractionUnavailable() from exc
     try:
-        return rtf_to_text(_extract_plain_text(data), errors="ignore")
+        return _truncate(rtf_to_text(_extract_plain_text(data), errors="ignore"), max_chars)
     except Exception as exc:
         raise AIUnsupportedFile(f"Не удалось прочитать RTF «{filename}».") from exc
 
 
-def _extract_odt(data: bytes, filename: str) -> str:
+def _extract_odt(
+    data: bytes,
+    filename: str,
+    *,
+    max_chars: int | None = None,
+    max_blocks: int | None = None,
+) -> str:
     _guard_archive(data, filename)
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -420,6 +538,7 @@ def _extract_odt(data: bytes, filename: str) -> str:
     body = root.find(".//office:text", namespace)
     container = body if body is not None else root
     lines: list[str] = []
+    total = 0
     for node in container.iter():
         tag = node.tag.rsplit("}", 1)[-1]
         if tag not in {"p", "h"}:
@@ -427,7 +546,12 @@ def _extract_odt(data: bytes, filename: str) -> str:
         text = "".join(node.itertext())
         if text.strip():
             lines.append(text)
-    return "\n".join(lines)
+            total += len(text)
+            if (max_blocks is not None and len(lines) >= max_blocks) or (
+                max_chars is not None and total >= max_chars
+            ):
+                break
+    return _truncate("\n".join(lines), max_chars)
 
 
 def _timeouts(deadline: float) -> tuple[float, float]:
@@ -643,14 +767,32 @@ def suggest_description(
     fragments: list[str] = []
     image_urls: list[str] = []
     total_read = 0
+    large_files = 0
+    large_read_bytes = int(_setting("AI_LARGE_FILE_READ_BYTES", 64 * 1024))
 
     for upload in uploads:
         suffix = _suffix(getattr(upload, "name", ""))
-        data = _read_upload(upload, max_bytes)
-        total_read += len(data)
         filename = getattr(upload, "name", "") or "файл"
+        size = int(getattr(upload, "size", 0) or 0)
+        if suffix in IMAGE_SUFFIXES and len(image_urls) >= max_vision_pages:
+            continue
+        is_large = _is_large_file(size)
+        sample_chars, sample_pages = _large_file_limits(size)
+        if is_large:
+            large_files += 1
+        if is_large and suffix in {".txt", ".md"}:
+            data = _read_upload_prefix(upload, large_read_bytes)
+        else:
+            data = _read_upload(upload, max_bytes)
+        total_read += len(data)
         if suffix == ".pdf":
-            text, urls = _extract_pdf(data, filename, max_vision_pages - len(image_urls))
+            text, urls = _extract_pdf(
+                data,
+                filename,
+                max(0, max_vision_pages - len(image_urls)),
+                max_chars=sample_chars,
+                page_limit=sample_pages,
+            )
             if text.strip():
                 fragments.append(text)
             image_urls.extend(urls)
@@ -658,15 +800,19 @@ def suggest_description(
             if len(image_urls) < max_vision_pages:
                 image_urls.append(_image_to_data_url(data, filename))
         elif suffix == ".docx":
-            fragments.append(_extract_docx(data, filename))
+            fragments.append(_extract_docx(data, filename, max_chars=sample_chars))
         elif suffix == ".pptx":
-            fragments.append(_extract_pptx(data, filename))
+            fragments.append(
+                _extract_pptx(
+                    data, filename, max_chars=sample_chars, slide_limit=sample_pages
+                )
+            )
         elif suffix == ".rtf":
-            fragments.append(_extract_rtf(data, filename))
+            fragments.append(_extract_rtf(data, filename, max_chars=sample_chars))
         elif suffix == ".odt":
-            fragments.append(_extract_odt(data, filename))
+            fragments.append(_extract_odt(data, filename, max_chars=sample_chars))
         else:
-            fragments.append(_extract_plain_text(data))
+            fragments.append(_truncate(_extract_plain_text(data), sample_chars))
 
     if image_urls:
         vision_text = _extract_with_vision(image_urls, deadline)
@@ -693,10 +839,11 @@ def suggest_description(
         raise AIEmptySummary()
 
     logger.info(
-        "AI suggestion: user=%s files=%s bytes=%s vision_pages=%s "
+        "AI suggestion: user=%s files=%s large_files=%s bytes=%s vision_pages=%s "
         "text_model=%s vision_model=%s duration=%.2fs",
         user_id,
         len(uploads),
+        large_files,
         total_read,
         len(image_urls),
         _setting("AI_TEXT_MODEL", ""),

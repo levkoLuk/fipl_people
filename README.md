@@ -153,14 +153,16 @@ cp .env.example .env    # Windows: copy .env.example .env
 | `YANDEX_STORAGE_REGION` | регион подписи SigV4 | `ru-central1` |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | подключение к PostgreSQL | `fiplpeople`, `fiplpeople`, пусто, `127.0.0.1`, `5432` |
 | `POSTGRES_SSLMODE` | режим SSL | `prefer` |
-| `MAX_ATTACHMENT_SIZE_BYTES` | предел размера файла | 209715200 |
+| `MAX_ATTACHMENT_SIZE_BYTES` | предел размера файла | 419430400 |
 | `AI_ENABLED` | глобальный выключатель AI-подсказок | `true` |
 | `AI_BASE_URL`, `AI_API_KEY` | OpenAI-совместимый endpoint и ключ | пусто (подсказки скрыты) |
 | `AI_TEXT_MODEL`, `AI_VISION_MODEL` | модели описания и распознавания текста | пусто (подсказки скрыты) |
 | `AI_VISION_BASE_URL`, `AI_VISION_API_KEY` | необязательные переопределения для vision-модели | пусто |
 | `AI_TIMEOUT_SECONDS` | таймаут одного вызова модели | `30` |
-| `AI_MAX_FILE_BYTES`, `AI_MAX_FILES` | предел размера одного файла и числа файлов | `209715200`, `10` |
+| `AI_MAX_FILE_BYTES`, `AI_MAX_FILES` | предел размера одного файла и числа файлов | `419430400`, `10` |
 | `AI_MAX_TEXT_CHARS`, `AI_MAX_VISION_PAGES`, `AI_MAX_SUMMARY_CHARS` | лимиты текста, страниц vision и описания | `20000`, `3`, `400` |
+| `AI_LARGE_FILE_BYTES`, `AI_LARGE_FILE_SAMPLE_CHARS`, `AI_LARGE_FILE_SAMPLE_PAGES` | порог большого файла и размер выборки из него | `26214400`, `4000`, `3` |
+| `AI_LARGE_FILE_READ_BYTES` | сколько байт читать из большого TXT/MD для выборки | `65536` |
 | `ALLOWED_EMAIL_DOMAIN` | домен Google-аккаунтов | `g.nsu.ru` |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | данные OAuth-клиента Google | пусто |
 | `DJANGO_ENV_FILE` | путь к файлу `.env` | `<проект>/.env` |
@@ -186,9 +188,13 @@ cp .env.example .env    # Windows: copy .env.example .env
   vision-модели. Отдельный OCR-бинарник не используется.
 * Модель пишет 2–3 предложения на русском языке без Markdown и HTML; готовый
   текст обрезается до `AI_MAX_SUMMARY_CHARS` (400 символов).
-* Ограничения запроса: не более 200 МБ на файл (как у вложения), не более 10
-  файлов, 20 000 извлечённых символов, первые 3 страницы для vision, 30 секунд
-  на вызов и около 60 секунд на весь запрос. Суммарный размер запроса ограничивает
+* Ограничения запроса: не более 400 МБ на файл (как у вложения), не более 10
+  файлов, 20 000 извлечённых символов, 3 страницы/изображения для vision, 30
+  секунд на вызов и около 60 секунд на весь запрос. Для файлов больше
+  `AI_LARGE_FILE_BYTES` (25 МБ) в AI отправляется только выборка: несколько
+  равномерно выбранных страниц/слайдов, до `AI_LARGE_FILE_SAMPLE_PAGES` (3)
+  изображений и до `AI_LARGE_FILE_SAMPLE_CHARS` (4000) символов; из больших
+  TXT/MD читается только начало файла. Суммарный размер запроса ограничивает
   прокси (`client_max_body_size`). Обработка синхронная, без очереди и воркера;
   файлы передаются дважды — на анализ и при обычной отправке формы.
 * Тумблер — клиентский контроль приватности, а не граница доступа. Файлы

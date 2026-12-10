@@ -1,12 +1,7 @@
-"""Индекс приближённого поиска по эмбеддингам (только PostgreSQL).
-
-Расширение ``vector`` устанавливает оператор вручную (см. README): Django-
-миграции не выполняют ``CREATE EXTENSION``. HNSW доступен начиная с pgvector
-0.5.0; на более старых установках миграция откатывается на IVFFlat. На SQLite
-индекс не создаётся — векторный поиск там не используется.
-"""
+"""Индекс приближённого поиска по эмбеддингам (только PostgreSQL)."""
 
 from django.db import migrations
+
 
 HNSW_SQL = (
     "CREATE INDEX IF NOT EXISTS content_chunk_embedding_hnsw "
@@ -37,14 +32,9 @@ def drop_vector_index(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    # CREATE INDEX в autocommit-режиме позволяет откатиться на IVFFlat,
-    # если HNSW недоступен: ошибка не прерывает транзакцию всей миграции.
+    # Неудачный CREATE INDEX не должен прервать транзакцию резервного варианта.
     atomic = False
 
-    dependencies = [
-        ("content", "0003_rag_chunks"),
-    ]
+    dependencies = [("content", "0001_initial")]
 
-    operations = [
-        migrations.RunPython(create_vector_index, drop_vector_index),
-    ]
+    operations = [migrations.RunPython(create_vector_index, drop_vector_index)]

@@ -111,6 +111,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "config.theme.christmas_theme",
+                "config.version.footer_version",
             ],
         },
     },
@@ -144,7 +145,16 @@ elif DB_ENGINE in {"postgresql", "postgres", "psql"}:
             "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
             "PORT": os.getenv("POSTGRES_PORT", "5432"),
             "CONN_MAX_AGE": int(os.getenv("POSTGRES_CONN_MAX_AGE", "60")),
-            "OPTIONS": {"connect_timeout": 3},
+            # Проверять живость переиспользуемого соединения перед запросом:
+            # облачный PostgreSQL может разорвать соединение (failover,
+            # обслуживание, сеть), и без этой проверки первый запрос после
+            # разрыва падает с OperationalError.
+            "CONN_HEALTH_CHECKS": env_bool("POSTGRES_CONN_HEALTH_CHECKS", True),
+            "OPTIONS": {
+                "connect_timeout": int(
+                    os.getenv("POSTGRES_CONNECT_TIMEOUT", "10")
+                )
+            },
             "TEST": {"NAME": os.getenv("POSTGRES_TEST_DB", "test_fiplpeople")},
         }
     }
@@ -197,6 +207,18 @@ USE_TZ = True
 # переходить через границу года. Пустое значение отключает оформление.
 CHRISTMAS_THEME_START = env_month_day("CHRISTMAS_THEME_START", "12-15")
 CHRISTMAS_THEME_END = env_month_day("CHRISTMAS_THEME_END", "01-14")
+
+# ---------------------------------------------------------------------------
+# Версия в подвале сайта
+# ---------------------------------------------------------------------------
+# off — скрыть; git — короткий SHA текущего коммита; file — значение из
+# version.txt; auto — version.txt, если он заполнен, иначе короткий SHA.
+FOOTER_VERSION_SOURCE = os.getenv("FOOTER_VERSION_SOURCE", "auto").strip().lower()
+if FOOTER_VERSION_SOURCE not in {"off", "git", "file", "auto"}:
+    raise ImproperlyConfigured(
+        "FOOTER_VERSION_SOURCE должен быть одним из: off, git, file, auto; "
+        f"получено {FOOTER_VERSION_SOURCE!r}."
+    )
 
 # ---------------------------------------------------------------------------
 # Статические файлы и пользовательские загрузки
@@ -289,6 +311,80 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = int(
 MAX_ATTACHMENT_SIZE_BYTES = int(
     os.getenv("MAX_ATTACHMENT_SIZE_BYTES", str(200 * 1024 * 1024))
 )
+
+# ---------------------------------------------------------------------------
+# AI-подсказки для описаний материалов
+# ---------------------------------------------------------------------------
+# Интеграция необязательна: при пустых значениях подсказки скрыты, а endpoint
+# возвращает 503. Отсутствие настроек не останавливает запуск приложения.
+AI_ENABLED = env_bool("AI_ENABLED", True)
+AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
+AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
+AI_TEXT_MODEL = os.getenv("AI_TEXT_MODEL", "").strip()
+AI_VISION_MODEL = os.getenv("AI_VISION_MODEL", "").strip()
+# Необязательные переопределения для модели распознавания изображений.
+AI_VISION_BASE_URL = os.getenv("AI_VISION_BASE_URL", "").strip()
+AI_VISION_API_KEY = os.getenv("AI_VISION_API_KEY", "").strip()
+AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "30"))
+AI_MAX_FILE_BYTES = int(os.getenv("AI_MAX_FILE_BYTES", str(25 * 1024 * 1024)))
+AI_MAX_FILES = int(os.getenv("AI_MAX_FILES", "10"))
+AI_MAX_TEXT_CHARS = int(os.getenv("AI_MAX_TEXT_CHARS", "20000"))
+AI_MAX_VISION_PAGES = int(os.getenv("AI_MAX_VISION_PAGES", "3"))
+AI_MAX_SUMMARY_CHARS = int(os.getenv("AI_MAX_SUMMARY_CHARS", "400"))
+
+# ---------------------------------------------------------------------------
+# Семантический поиск (RAG) по опубликованным материалам
+# ---------------------------------------------------------------------------
+# Все параметры необязательны: при выключенном RAG_ENABLED, отсутствии ключа
+# Gemini или базе не на PostgreSQL поиск остаётся прежним (по ключевым словам),
+# а индексация при публикации не выполняется. Размерность зафиксирована
+# миграцией: смена модели требует новой миграции и полной переиндексации.
+RAG_ENABLED = env_bool("RAG_ENABLED", False)
+AI_EMBEDDING_BASE_URL = os.getenv(
+    "AI_EMBEDDING_BASE_URL",
+    os.getenv("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
+).strip()
+AI_EMBEDDING_API_KEY = os.getenv("AI_EMBEDDING_API_KEY", "").strip()
+AI_EMBEDDING_MODEL = os.getenv("AI_EMBEDDING_MODEL", "gemini-embedding-2").strip()
+# openai — шлюз с POST {base}/embeddings и Authorization: Bearer;
+# gemini — нативный batchEmbedContents с x-goog-api-key.
+AI_EMBEDDING_API_STYLE = os.getenv("AI_EMBEDDING_API_STYLE", "openai").strip().lower()
+AI_EMBEDDING_SEND_DIMENSIONS = env_bool("AI_EMBEDDING_SEND_DIMENSIONS", True)
+AI_EMBEDDING_SEND_TASK_TYPE = env_bool("AI_EMBEDDING_SEND_TASK_TYPE", False)
+# skip (по умолчанию для OpenAI-совместимых шлюзов), data_url или inline.
+AI_EMBEDDING_IMAGE_INPUT = os.getenv(
+    "AI_EMBEDDING_IMAGE_INPUT", "skip"
+).strip().lower()
+AI_EMBEDDING_ENCODING_FORMAT = os.getenv(
+    "AI_EMBEDDING_ENCODING_FORMAT", "float"
+).strip()
+AI_EMBEDDING_DIMENSIONS = int(os.getenv("AI_EMBEDDING_DIMENSIONS", "1536"))
+AI_EMBEDDING_TIMEOUT_SECONDS = int(os.getenv("AI_EMBEDDING_TIMEOUT_SECONDS", "30"))
+AI_EMBEDDING_TASK_DOCUMENT = os.getenv(
+    "AI_EMBEDDING_TASK_DOCUMENT", "RETRIEVAL_DOCUMENT"
+).strip()
+AI_EMBEDDING_TASK_QUERY = os.getenv(
+    "AI_EMBEDDING_TASK_QUERY", "RETRIEVAL_QUERY"
+).strip()
+# Размер пакета для batchEmbedContents: изображения и страницы PDF тяжелее
+# текста, поэтому пакеты меньше.
+AI_EMBED_BATCH_SIZE = int(os.getenv("AI_EMBED_BATCH_SIZE", "6"))
+AI_EMBED_TEXT_BATCH_SIZE = int(os.getenv("AI_EMBED_TEXT_BATCH_SIZE", "20"))
+RAG_TEXT_CHUNK_CHARS = int(os.getenv("RAG_TEXT_CHUNK_CHARS", "1500"))
+RAG_TEXT_OVERLAP_CHARS = int(os.getenv("RAG_TEXT_OVERLAP_CHARS", "200"))
+RAG_PDF_DPI = int(os.getenv("RAG_PDF_DPI", "120"))
+RAG_IMAGE_MAX_DIMENSION = int(os.getenv("RAG_IMAGE_MAX_DIMENSION", "1600"))
+RAG_MAX_FILE_BYTES = int(os.getenv("RAG_MAX_FILE_BYTES", str(200 * 1024 * 1024)))
+RAG_MAX_PDF_PAGES = int(os.getenv("RAG_MAX_PDF_PAGES", "300"))
+RAG_PUBLISH_MAX_PAGES = int(os.getenv("RAG_PUBLISH_MAX_PAGES", "20"))
+RAG_PUBLISH_MAX_FILE_BYTES = int(
+    os.getenv("RAG_PUBLISH_MAX_FILE_BYTES", str(50 * 1024 * 1024))
+)
+RAG_PUBLISH_BUDGET_SECONDS = int(os.getenv("RAG_PUBLISH_BUDGET_SECONDS", "45"))
+RAG_VECTOR_CANDIDATES = int(os.getenv("RAG_VECTOR_CANDIDATES", "50"))
+RAG_KEYWORD_CANDIDATES = int(os.getenv("RAG_KEYWORD_CANDIDATES", "50"))
+RAG_QUERY_TIMEOUT_SECONDS = int(os.getenv("RAG_QUERY_TIMEOUT_SECONDS", "5"))
+RAG_RESULT_LIMIT = int(os.getenv("RAG_RESULT_LIMIT", "12"))
 
 # ---------------------------------------------------------------------------
 # Почта (уведомления и обращения администрации)

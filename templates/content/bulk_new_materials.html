@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ title }} — ФИПЛХАБ{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Раздел кабинета"><a href="{% url 'accounts:dashboard' %}">Кабинет</a><span aria-hidden="true">/</span><a href="{% url 'content:library' %}">Мои материалы</a><span aria-hidden="true">/</span><span aria-current="page">Массовая загрузка</span></nav>
+<header class="page-heading">
+    <p class="eyebrow">{{ section }}</p>
+    <h1>{{ title }}</h1>
+    {% if description %}<p>{{ description }}</p>{% endif %}
+</header>
+<form class="panel form-stack" method="post" enctype="multipart/form-data" id="bulk-material-form" data-formset-prefix="{{ formset.prefix }}"{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}"{% endif %}>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form.visible_fields %}
+        <div class="field">
+            {% if field.widget_type == 'checkbox' %}
+                <label class="checkbox-label" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+            {% else %}
+                {{ field.label_tag }}{{ field }}
+            {% endif %}
+            {{ field.errors }}
+            {% if field.help_text %}<p class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+        </div>
+    {% endfor %}
+    {{ formset.management_form }}
+    {{ formset.non_form_errors }}
+    <div class="bulk-rows" id="bulk-material-rows">
+        {% for row in formset %}
+            <fieldset class="field-group bulk-row">
+                <legend>Материал {{ forloop.counter }}</legend>
+                {% include 'form_fields.html' with form=row %}
+            </fieldset>
+        {% endfor %}
+    </div>
+    <template id="bulk-material-empty-row">
+        <fieldset class="field-group bulk-row">
+            <legend>Материал</legend>
+            {% include 'form_fields.html' with form=formset.empty_form %}
+        </fieldset>
+    </template>
+    <div class="action-row">
+        <button class="button button-secondary" type="button" id="bulk-material-add-row">Добавить ещё материал</button>
+        <button class="button button-primary" type="submit">{{ submit_label }}</button>
+        {% if back_url %}<a class="button button-secondary" href="{{ back_url }}">Назад</a>{% endif %}
+    </div>
+</form>
+<script src="{% static 'js/bulk-upload.js' %}" defer></script>
+{% if ai_suggestions_available %}<script src="{% static 'js/ai-suggest.js' %}" defer></script>{% endif %}
+{% endblock %}

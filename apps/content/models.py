@@ -13,6 +13,7 @@
 индексы поддерживаются PostgreSQL и SQLite.
 """
 
+import json
 import mimetypes
 import pathlib
 import uuid
@@ -494,3 +495,175 @@ class Comment(models.Model):
     @property
     def is_public(self) -> bool:
         return self.status == self.Status.PUBLISHED
+
+
+class Vector1536Field(models.Field):
+    """Поле вектора фиксированной размерности для pgvector.
+
+    На PostgreSQL колонка имеет тип ``vector(1536)`` и участвует в HNSW-индексе.
+    На SQLite (демо и локальные тесты) поле хранится как JSON-текст: поиск по
+    векторам там не выполняется, ветка RAG отключена.
+    """
+
+    description = "вектор признаков (pgvector vector(1536))"
+    dimensions = 1536
+
+    def db_type(self, connection):
+        if connection.vendor == "postgresql":
+            return "vector(1536)"
+        return "text"
+
+    def get_internal_type(self) -> str:
+        return "TextField"
+
+    def from_db_value(self, value, expression, connection):
+        if value is None:
+            return None
+        if isinstance(value, (list, tuple)):
+            return [float(item) for item in value]
+        return self.to_python(value)
+
+    def to_python(self, value):
+        if value is None or isinstance(value, (list, tuple)):
+            return value
+        text = str(value).strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+        except (TypeError, ValueError):
+            parsed = [part for part in text.strip("[]").split(",") if part.strip()]
+        return [float(item) for item in parsed]
+
+    def get_prep_value(self, value):
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return value
+        return json.dumps(
+            [float(item) for item in value], separators=(",", ":")
+        )
+
+    def get_placeholder(self, value, compiler, connection):
+        # На PostgreSQL текстовый параметр приводится к типу vector явно,
+        # иначе сервер может отклонить вставку «text в vector».
+        if connection.vendor == "postgresql":
+            return "%s::vector"
+        return "%s"
+
+    def value_to_string(self, obj) -> str:
+        return self.get_prep_value(self.value_from_object(obj))
+
+
+class ContentChunk(models.Model):
+    """Фрагмент опубликованной редакции с эмбеддингом.
+
+    Чанки создаются только для публичных редакций. Запросы поиска обязаны
+    присоединять ``ArticleVersion.public()``: строки архивных, отклонённых и
+    удалённых редакций не должны попадать в выдачу, даже если они остались в
+    таблице до очистки.
+    """
+
+    class SourceKind(models.TextChoices):
+        ARTICLE = "article", "Текст статьи"
+        ATTACHMENT_TEXT = "attachment_text", "Текст файла"
+        PDF_PAGE = "pdf_page", "Страница PDF"
+        IMAGE = "image", "Изображение"
+
+    version = models.ForeignKey(
+        "content.ArticleVersion",
+        on_delete=models.CASCADE,
+        related_name="rag_chunks",
+        verbose_name="редакция",
+    )
+    attachment = models.ForeignKey(
+        "content.FileAttachment",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="rag_chunks",
+        verbose_name="вложение",
+    )
+    source_kind = models.CharField(
+        "источник",
+        max_length=32,
+        choices=SourceKind.choices,
+    )
+    chunk_index = models.PositiveIntegerField("порядковый номер фрагмента", default=0)
+    page_number = models.PositiveIntegerField("страница", null=True, blank=True)
+    text = models.TextField("текст для сниппета", blank=True)
+    embedding = Vector1536Field("вектор")
+    embedding_model = models.CharField("модель эмбеддинга", max_length=100)
+    dimensions = models.PositiveIntegerField("размерность", default=1536)
+    content_hash = models.CharField("хеш содержимого", max_length=64)
+    created_at = models.DateTimeField("создан", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "фрагмент материала"
+        verbose_name_plural = "фрагменты материалов"
+        ordering = ("version_id", "source_kind", "attachment_id", "page_number", "chunk_index")
+        constraints = [
+            models.UniqueConstraint(
+                fields=(
+                    "version",
+                    "source_kind",
+                    "attachment",
+                    "page_number",
+                    "chunk_index",
+                ),
+                name="uniq_chunk_version_source",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["version", "source_kind"],
+                name="chunk_version_source_idx",
+            ),
+            models.Index(fields=["content_hash"], name="chunk_content_hash_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Фрагмент {self.source_kind} редакции №{self.version_id}"
+
+
+class VersionIndexState(models.Model):
+    """Состояние индексации одной редакции.
+
+    Используется ограниченной синхронной индексацией при публикации и командой
+    ``index_materials`` для дозаполнения и повторных попыток.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Ожидает индексации"
+        INDEXING = "indexing", "Индексируется"
+        PARTIAL = "partial", "Индексация не завершена"
+        INDEXED = "indexed", "Проиндексирована"
+        FAILED = "failed", "Ошибка индексации"
+        SKIPPED = "skipped", "Пропущена"
+
+    version = models.OneToOneField(
+        "content.ArticleVersion",
+        on_delete=models.CASCADE,
+        related_name="index_state",
+        verbose_name="редакция",
+    )
+    status = models.CharField(
+        "статус",
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    error = models.TextField("ошибка", blank=True)
+    attempts = models.PositiveIntegerField("попыток", default=0)
+    chunks_total = models.PositiveIntegerField("всего фрагментов", default=0)
+    chunks_done = models.PositiveIntegerField("обработано фрагментов", default=0)
+    indexed_at = models.DateTimeField("проиндексирована", null=True, blank=True)
+    updated_at = models.DateTimeField("обновлена", auto_now=True)
+
+    class Meta:
+        verbose_name = "состояние индексации"
+        verbose_name_plural = "состояния индексации"
+        ordering = ("-updated_at",)
+
+    def __str__(self) -> str:
+        return f"Индексация редакции №{self.version_id}: {self.get_status_display()}"

@@ -1,7 +1,10 @@
+import logging
+
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.conf import settings
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Prefetch, Q
 from django.http import Http404
@@ -12,6 +15,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from apps.catalog.models import Discipline, MaterialType, Semester, SemesterDiscipline
 from apps.catalog.search import match_text
 from apps.content.forms import TabUploadForm
+from apps.content import rag
 from apps.content.models import ArticleVersion
 from apps.content.services import InvalidStatusTransition, submit_uploaded_materials
 from config.media import MediaWriteError
@@ -30,6 +34,8 @@ UPLOAD_PERMISSIONS = (
     "content.add_fileattachment",
     "content.change_articleversion",
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SearchForm(forms.Form):
@@ -217,21 +223,125 @@ def discipline_detail(request, slug, number=None):
     }, status=400 if post else 200)
 
 
+def _apply_search_filters(queryset, form):
+    if form.cleaned_data["semester"]:
+        queryset = queryset.filter(
+            semester_discipline__semester=form.cleaned_data["semester"]
+        )
+    if form.cleaned_data["discipline"]:
+        queryset = queryset.filter(
+            semester_discipline__discipline=form.cleaned_data["discipline"]
+        )
+    return queryset
+
+
+def _keyword_materials(form):
+    materials = _materials()
+    materials = match_text(
+        materials,
+        form.cleaned_data["q"],
+        "title",
+        "content",
+        "semester_discipline__discipline__name",
+    )
+    return _apply_search_filters(materials, form)
+
+
+def _hybrid_materials(form):
+    """Гибридная выдача: векторные кандидаты + ключевые слова через RRF.
+
+    Возвращает список редакций в порядке слияния. Вызывающий код обязан
+    обработать исключение и откатиться к ключевому поиску.
+    """
+    query = form.cleaned_data["q"]
+    if not query:
+        return None
+
+    public_versions = _apply_search_filters(
+        ArticleVersion.objects.public(), form
+    )
+    task_type = str(getattr(settings, "AI_EMBEDDING_TASK_QUERY", "")).strip()
+    vectors = rag.embed_texts(
+        [query],
+        task_type=task_type,
+        timeout=float(getattr(settings, "RAG_QUERY_TIMEOUT_SECONDS", 5)),
+    )
+    if not vectors:
+        return None
+
+    chunks = rag.vector_search(
+        public_versions,
+        vectors[0],
+        limit=int(getattr(settings, "RAG_VECTOR_CANDIDATES", 50)),
+    )
+    best_chunk = {}
+    vector_articles: list[int] = []
+    for chunk in chunks:
+        article_id = chunk.version.article_id
+        if article_id not in best_chunk:
+            best_chunk[article_id] = chunk
+            vector_articles.append(article_id)
+
+    keyword_articles = list(
+        _keyword_materials(form).values_list("article_id", flat=True)[
+            : int(getattr(settings, "RAG_KEYWORD_CANDIDATES", 50))
+        ]
+    )
+    if not vector_articles and not keyword_articles:
+        return []
+
+    limit = int(getattr(settings, "RAG_VECTOR_CANDIDATES", 50)) + int(
+        getattr(settings, "RAG_KEYWORD_CANDIDATES", 50)
+    )
+    merged = rag.merge_rrf([vector_articles, keyword_articles], limit=limit)
+
+    versions = {
+        version.article_id: version
+        for version in ArticleVersion.objects.for_catalog()
+        .public()
+        .filter(article_id__in=merged)
+    }
+    ordered = []
+    for article_id in merged:
+        version = versions.get(article_id)
+        if version is None:
+            continue
+        chunk = best_chunk.get(article_id)
+        if chunk is not None:
+            version.search_snippet = rag.snippet_for_chunk(chunk)
+            version.search_reference = rag.reference_for_chunk(chunk)
+        ordered.append(version)
+    return ordered
+
+
 @require_safe
 def search(request):
     form = SearchForm(request.GET)
-    materials = _materials()
-    if form.is_valid():
-        query = form.cleaned_data["q"]
-        materials = match_text(materials, query, "title", "content", "semester_discipline__discipline__name")
-        if form.cleaned_data["semester"]:
-            materials = materials.filter(semester_discipline__semester=form.cleaned_data["semester"])
-        if form.cleaned_data["discipline"]:
-            materials = materials.filter(semester_discipline__discipline=form.cleaned_data["discipline"])
+    if not form.is_valid():
+        materials = _materials().none()
+        page_obj = Paginator(materials, 12).get_page(request.GET.get("page"))
     else:
-        materials = materials.none()
+        results = None
+        if (
+            form.cleaned_data["q"]
+            and request.user.is_authenticated
+            and rag.rag_available()
+        ):
+            try:
+                results = _hybrid_materials(form)
+            except Exception:
+                logger.warning("RAG: поиск недоступен, используется ключевой")
+                results = None
+
+        if results is None:
+            materials = _keyword_materials(form)
+            page_obj = Paginator(materials, 12).get_page(request.GET.get("page"))
+        else:
+            page_obj = Paginator(
+                results, int(getattr(settings, "RAG_RESULT_LIMIT", 12))
+            ).get_page(request.GET.get("page"))
 
     return render(request, "catalog/search.html", {
         "form": form,
-        "page_obj": Paginator(materials, 12).get_page(request.GET.get("page")),
+        "page_obj": page_obj,
     })

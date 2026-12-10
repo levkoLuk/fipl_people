@@ -137,6 +137,13 @@ class User(AbstractUser):
             return False
         return bool(self.role_names.intersection(role_names))
 
+    @property
+    def can_bulk_upload(self) -> bool:
+        """Доступ к массовой загрузке материалов (модераторы и администраторы)."""
+        from apps.accounts.roles import ROLE_ADMIN, ROLE_MODERATOR
+
+        return self.is_superuser or self.has_role(ROLE_MODERATOR, ROLE_ADMIN)
+
     def block(self) -> None:
         """Блокирует учётную запись, сохраняя связанные данные."""
         self.is_active = False

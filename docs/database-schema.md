@@ -10,7 +10,7 @@
 | Резервная СУБД для тестов | SQLite (частичные индексы и CHECK-ограничения поддерживаются) |
 | Серверный фреймворк | Django 5.2 LTS |
 | Приложений | 5 (`accounts`, `catalog`, `content`, `moderation`, `notifications`) |
-| Прикладных моделей | 17 |
+| Прикладных моделей | 19 |
 | Диаграммы | `docs/diagrams/*.mmd` (Mermaid ER) |
 
 Оглавление:
@@ -100,6 +100,8 @@ flowchart LR
 | 15 | `moderation_feedbackmessage` | `FeedbackMessage` | Обращение к администрации |
 | 16 | `notifications_notification` | `Notification` | Уведомление пользователя |
 | 17 | `notifications_auditlog` | `AuditLog` | Журнал значимых действий персонала |
+| 18 | `content_contentchunk` | `ContentChunk` | Фрагмент опубликованной редакции с эмбеддингом (pgvector) |
+| 19 | `content_versionindexstate` | `VersionIndexState` | Состояние индексации редакции для RAG |
 
 ### 2.2. Служебные таблицы
 
@@ -341,6 +343,45 @@ OAuth-токены и секреты не хранятся.
 | `details` | jsonb | | Подробности |
 | `created_at` | timestamptz | | Дата события |
 
+### 3.18. `content_contentchunk` — фрагменты RAG
+
+| Поле | Тип | Ограничения | Описание |
+|---|---|---|---|
+| `id` | bigint | PK | |
+| `version_id` | bigint | FK → `content_articleversion`, CASCADE | Редакция-владелец |
+| `attachment_id` | bigint | FK → `content_fileattachment`, CASCADE, null | Вложение-источник |
+| `source_kind` | varchar(32) | CHECK-список | `article`, `attachment_text`, `pdf_page`, `image` |
+| `chunk_index` | integer | | Порядковый номер фрагмента |
+| `page_number` | integer | null | Страница PDF |
+| `text` | text | | Текст для сниппета; пусто для изображений |
+| `embedding` | vector(1536) | | Эмбеддинг Gemini Embedding 2 |
+| `embedding_model` | varchar(100) | | Модель, построившая вектор |
+| `dimensions` | integer | | Размерность; всегда 1536 |
+| `content_hash` | varchar(64) | | SHA-256 содержимого и модели |
+| `created_at` | timestamptz | | Дата создания |
+
+Уникальность `(version_id, source_kind, attachment_id, page_number, chunk_index)`
+обеспечивает идемпотентную переиндексацию. Векторный поиск использует индекс
+HNSW (`vector_cosine_ops`), создаваемый миграцией только на PostgreSQL; на
+SQLite поле хранится как JSON-текст.
+
+### 3.19. `content_versionindexstate` — состояние индексации
+
+| Поле | Тип | Ограничения | Описание |
+|---|---|---|---|
+| `id` | bigint | PK | |
+| `version_id` | bigint | FK → `content_articleversion`, CASCADE, **U** | Одна запись на редакцию |
+| `status` | varchar(16) | CHECK-список | `pending`, `indexing`, `partial`, `indexed`, `failed`, `skipped` |
+| `error` | text | | Безопасное описание ошибки (без текста материала) |
+| `attempts` | integer | | Число неудачных попыток |
+| `chunks_total` | integer | | Всего фрагментов |
+| `chunks_done` | integer | | Обработано фрагментов |
+| `indexed_at` | timestamptz | null | Дата успешной индексации |
+| `updated_at` | timestamptz | | Дата изменения состояния |
+
+Состояние обновляют ограниченная индексация при публикации и команда
+`python manage.py index_materials`.
+
 ---
 
 ## 4. Связи между сущностями
@@ -358,6 +399,9 @@ OAuth-токены и секреты не хранятся.
 | Пользователь → редакции (проверяющий) | 1 : 0..1 | `content_articleversion.reviewed_by_id` | SET NULL |
 | Статья → редакции | 1 : N | `content_articleversion.article_id` | CASCADE |
 | Редакция → файлы | 1 : N | `content_fileattachment.version_id` | CASCADE |
+| Редакция → фрагменты RAG | 1 : N | `content_contentchunk.version_id` | CASCADE |
+| Вложение → фрагменты RAG | 1 : N (необязательная) | `content_contentchunk.attachment_id` | CASCADE |
+| Редакция → состояние индексации | 1 : 1 | `content_versionindexstate.version_id` (UNIQUE) | CASCADE |
 | Пользователь → файлы | 1 : N | `content_fileattachment.uploaded_by_id` | PROTECT |
 | Статья → комментарии | 1 : N | `content_comment.article_id` | CASCADE |
 | Пользователь → комментарии | 1 : N | `content_comment.author_id` | PROTECT |
@@ -485,6 +529,10 @@ CREATE UNIQUE INDEX uniq_user_email_case_insensitive
 | `content_articleversion` | `artver_published_at_idx` | `published_at DESC` | Лента публикаций |
 | `content_fileattachment` | `attach_version_created_idx` | `version_id, created_at` | Файлы редакции |
 | `content_fileattachment` | `attach_uploaded_by_idx` | `uploaded_by_id` | Файлы пользователя |
+| `content_contentchunk` | `chunk_version_source_idx` | `version_id, source_kind` | Фрагменты редакции |
+| `content_contentchunk` | `chunk_content_hash_idx` | `content_hash` | Пропуск неизменённых фрагментов |
+| `content_contentchunk` | `content_chunk_embedding_hnsw` | `embedding vector_cosine_ops` (HNSW) | Векторный поиск (PostgreSQL) |
+| `content_versionindexstate` | `content_versionindexstate_version_id_key` | `version_id` | Одна запись на редакцию |
 | `content_comment` | `comment_article_status_idx` | `article_id, status, created_at` | Комментарии статьи |
 | `content_comment` | `comment_status_created_idx` | `status, created_at DESC` | Очередь модерации |
 | `content_comment` | `comment_parent_idx` | `parent_id` | Дерево ответов |
@@ -733,7 +781,7 @@ python manage.py init_roles --no-prune # не удалять лишние пра
 
 ```mermaid
 %% FIPLPEOPLE.RU — общая ER-диаграмма прикладной базы данных
-%% 17 моделей пяти приложений: accounts, catalog, content, moderation, notifications.
+%% 19 моделей пяти приложений: accounts, catalog, content, moderation, notifications.
 %% Источник истины: Django-модели и миграции; сверка выполняется командой
 %%   python tools/verify_diagrams.py
 erDiagram
@@ -837,6 +885,33 @@ erDiagram
         varchar(16) status "pending, published, rejected, hidden"
     }
 
+    CONTENT_CHUNK["content_contentchunk · фрагмент RAG"]:::content {
+        bigint id PK
+        bigint version_id FK
+        bigint attachment_id FK "null: вложение"
+        varchar(32) source_kind
+        integer chunk_index
+        integer page_number "null: страница"
+        text text
+        vector(1536) embedding
+        varchar(100) embedding_model
+        integer dimensions
+        varchar(64) content_hash
+        timestamptz created_at
+    }
+
+    VERSION_INDEX_STATE["content_versionindexstate · индексация"]:::content {
+        bigint id PK
+        bigint version_id FK, UK
+        varchar(16) status
+        text error
+        integer attempts
+        integer chunks_total
+        integer chunks_done
+        timestamptz indexed_at "null: дата индексации"
+        timestamptz updated_at
+    }
+
     MODERATION_EVENT["moderation_moderationevent · событие модерации"]:::moderation {
         bigint id PK
         bigint moderator_id FK
@@ -896,6 +971,9 @@ erDiagram
     USER |o--o{ ARTICLE_VERSION : "проверяющий"
     ARTICLE ||--|{ ARTICLE_VERSION : "редакции"
     ARTICLE_VERSION ||--o{ FILE_ATTACHMENT : "вложения"
+    ARTICLE_VERSION ||--o{ CONTENT_CHUNK : "фрагменты"
+    ARTICLE_VERSION ||--o| VERSION_INDEX_STATE : "индексация"
+    FILE_ATTACHMENT |o--o{ CONTENT_CHUNK : "фрагменты файла"
     USER ||--o{ FILE_ATTACHMENT : "загрузил"
     ARTICLE ||--o{ COMMENT : "комментарии"
     USER ||--o{ COMMENT : "автор комментария"

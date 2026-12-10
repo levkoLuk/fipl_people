@@ -13,7 +13,9 @@
                         <span>{{ version.semester_discipline.discipline.name }} · {{ version.semester_discipline.semester.name }}</span>
                     </div>
                     <h3>{{ version.title }}</h3>
-                    {% if version.content %}<p>{{ version.content|truncatewords:22 }}</p>{% endif %}
+                    {% if version.search_snippet %}<p>{{ version.search_snippet }}</p>
+                    {% elif version.content %}<p>{{ version.content|truncatewords:22 }}</p>{% endif %}
+                    {% if version.search_reference %}<p class="search-reference">{{ version.search_reference }}</p>{% endif %}
                 </div>
                 <span class="card-arrow" aria-hidden="true">↗</span>
             </a>

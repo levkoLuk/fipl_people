@@ -1,5 +1,5 @@
 %% FIPLPEOPLE.RU — общая ER-диаграмма прикладной базы данных
-%% 17 моделей пяти приложений: accounts, catalog, content, moderation, notifications.
+%% 19 моделей пяти приложений: accounts, catalog, content, moderation, notifications.
 %% Источник истины: Django-модели и миграции; сверка выполняется командой
 %%   python tools/verify_diagrams.py
 erDiagram
@@ -103,6 +103,33 @@ erDiagram
         varchar(16) status "pending, published, rejected, hidden"
     }
 
+    CONTENT_CHUNK["content_contentchunk · фрагмент RAG"]:::content {
+        bigint id PK
+        bigint version_id FK
+        bigint attachment_id FK "null: вложение"
+        varchar(32) source_kind
+        integer chunk_index
+        integer page_number "null: страница"
+        text text
+        vector(1536) embedding
+        varchar(100) embedding_model
+        integer dimensions
+        varchar(64) content_hash
+        timestamptz created_at
+    }
+
+    VERSION_INDEX_STATE["content_versionindexstate · индексация"]:::content {
+        bigint id PK
+        bigint version_id FK, UK
+        varchar(16) status
+        text error
+        integer attempts
+        integer chunks_total
+        integer chunks_done
+        timestamptz indexed_at "null: дата индексации"
+        timestamptz updated_at
+    }
+
     MODERATION_EVENT["moderation_moderationevent · событие модерации"]:::moderation {
         bigint id PK
         bigint moderator_id FK
@@ -162,6 +189,9 @@ erDiagram
     USER |o--o{ ARTICLE_VERSION : "проверяющий"
     ARTICLE ||--|{ ARTICLE_VERSION : "редакции"
     ARTICLE_VERSION ||--o{ FILE_ATTACHMENT : "вложения"
+    ARTICLE_VERSION ||--o{ CONTENT_CHUNK : "фрагменты"
+    ARTICLE_VERSION ||--o| VERSION_INDEX_STATE : "индексация"
+    FILE_ATTACHMENT |o--o{ CONTENT_CHUNK : "фрагменты файла"
     USER ||--o{ FILE_ATTACHMENT : "загрузил"
     ARTICLE ||--o{ COMMENT : "комментарии"
     USER ||--o{ COMMENT : "автор комментария"

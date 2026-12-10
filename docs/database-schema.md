@@ -240,6 +240,7 @@ OAuth-токены и секреты не хранятся.
 | `semester_discipline_id` | bigint | FK → `catalog_semesterdiscipline`, PROTECT | Семестр и дисциплина |
 | `material_type_id` | bigint | FK → `catalog_materialtype`, PROTECT | Тип материала |
 | `title` | varchar(300) | | Название |
+| `lesson_number` | integer | null, CHECK ≥ 1 | Номер занятия для сортировки лекций и семинаров |
 | `content` | text | | Текст |
 | `status` | varchar(16) | CHECK-список | `draft`, `pending`, `published`, `rejected`, `archived` |
 | `created_by_id` | bigint | FK → `accounts_user`, PROTECT | Автор редакции |
@@ -469,6 +470,7 @@ CREATE UNIQUE INDEX uniq_user_email_case_insensitive
 |---|---|---|
 | `semester_number_positive` | `catalog_semester` | `number >= 1` |
 | `article_version_number_positive` | `content_articleversion` | `version_number >= 1` |
+| `article_version_lesson_number_positive` | `content_articleversion` | `lesson_number IS NULL OR lesson_number >= 1` |
 | `article_version_status_valid` | `content_articleversion` | `status IN ('draft','pending','published','rejected','archived')` |
 | `article_version_published_needs_date` | `content_articleversion` | `status <> 'published' OR published_at IS NOT NULL` |
 | `comment_no_self_parent` | `content_comment` | `NOT (parent_id = id)` |
@@ -860,6 +862,7 @@ erDiagram
         bigint semester_discipline_id FK
         bigint material_type_id FK
         varchar(300) title
+        integer lesson_number "null: номер занятия"
         varchar(16) status "draft, pending, published, rejected, archived"
         bigint created_by_id FK
         timestamptz published_at "null: дата публикации"
@@ -1098,6 +1101,7 @@ python manage.py runserver
 | `catalog` | `0002_initial_material_types` | 9 типов материалов (данные) |
 | `content` | `0001_initial` | `Article`, `ArticleVersion`, `FileAttachment`, `Comment` |
 | `content` | `0002_attachment_validators_and_pending_unique` | валидатор размера файла + `uniq_pending_version_per_article` |
+| `content` | `0003_lesson_number` | необязательный номер занятия в редакции |
 | `moderation` | `0001_initial` | `ModerationEvent`, `Report`, `FeedbackMessage` |
 | `moderation` | `0002_status_check_constraints` | CHECK-домены статусов жалоб и обращений |
 | `notifications` | `0001_initial` | `Notification`, `AuditLog` |

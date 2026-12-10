@@ -145,6 +145,8 @@ class MaterialType(models.Model):
     начальный набор создаётся миграцией данных.
     """
 
+    NUMBERED_SLUGS = ("lektsii", "seminary")
+
     name = models.CharField("название", max_length=100, unique=True)
     slug = models.SlugField("слаг", max_length=63, unique=True)
     is_active = models.BooleanField(

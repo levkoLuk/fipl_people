@@ -310,6 +310,12 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
+### Каталог 5-го семестра
+
+После применения миграций выполните `python manage.py seed_semester5`, чтобы
+добавить в каталог 12 дисциплин 5-го семестра. Команда сохраняет существующие
+записи и может запускаться повторно.
+
 ### Вход через Google
 
 В Google Cloud Console создайте OAuth-клиент типа **Web application**.

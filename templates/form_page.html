@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}{{ title }} — ФИПЛХАБ{% endblock %}
 {% block content %}
 <header class="page-heading">
@@ -6,12 +7,14 @@
     <h1>{{ title }}</h1>
     {% if description %}<p>{{ description }}</p>{% endif %}
 </header>
-<form class="panel form-stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
+<form class="panel form-stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}"{% endif %}>
     {% csrf_token %}
     {% include 'form_fields.html' %}
     <div class="action-row">
         <button class="button button-primary" type="submit">{{ submit_label|default:'Отправить' }}</button>
+        {% if bulk_upload_url %}<a class="button button-secondary" href="{{ bulk_upload_url }}">Массовая загрузка</a>{% endif %}
         {% if back_url %}<a class="button button-secondary" href="{{ back_url }}">Назад</a>{% endif %}
     </div>
 </form>
+{% if ai_suggestions_available %}<script src="{% static 'js/ai-suggest.js' %}" defer></script>{% endif %}
 {% endblock %}

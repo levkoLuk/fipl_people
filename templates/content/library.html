@@ -7,6 +7,7 @@
     <h1>Мои материалы</h1>
     <p>Подготовьте материал, отправьте его на проверку и следите за статусом редакций.</p>
     {% if perms.content.add_article %}<a class="button button-primary" href="{% url 'content:new_material' %}">Добавить материал</a>{% endif %}
+    {% if user.can_bulk_upload %}<a class="button button-secondary" href="{% url 'content:bulk_new_materials' %}">Массовая загрузка</a>{% endif %}
 </header>
 <ul class="material-list">
     {% for article in page_obj %}

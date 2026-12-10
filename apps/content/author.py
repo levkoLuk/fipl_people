@@ -1,19 +1,38 @@
 """Личный кабинет автора: черновики, отправка на проверку и история."""
 
+import pathlib
+
 from django.contrib import admin, messages
 from django.contrib.auth.decorators import login_required, permission_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import OuterRef, Subquery
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from apps.content.forms import AuthorVersionForm, SubmitForReviewForm
+from apps.content.ai import (
+    AINotConfigured,
+    AISuggestionError,
+    ai_suggestions_available,
+    suggest_description,
+)
+from apps.content.forms import (
+    AuthorVersionForm,
+    BulkMaterialForm,
+    BulkMaterialFormSet,
+    SubmitForReviewForm,
+)
 from apps.content.models import Article, ArticleVersion, FileAttachment
-from apps.content.services import InvalidStatusTransition, create_draft_version, submit_for_review
+from apps.content.services import (
+    InvalidStatusTransition,
+    create_draft_version,
+    publish_version,
+    submit_for_review,
+)
 from apps.content.views import serve_attachment
 from config.media import MediaWriteError, delete_media, store_upload
 
@@ -73,6 +92,93 @@ def new_material(request):
 
 
 @login_required
+@permission_required(("content.add_article", "content.add_articleversion", "content.add_fileattachment"), raise_exception=True)
+@require_http_methods(["GET", "HEAD", "POST"])
+def bulk_new_materials(request):
+    """Массовая загрузка нескольких материалов в одну пару «семестр — дисциплина».
+
+    Доступна только модераторам и администраторам: они же могут сразу
+    опубликовать загруженное, не отправляя каждую редакцию на проверку.
+    """
+    if not request.user.can_bulk_upload:
+        raise PermissionDenied
+
+    post = request.method == "POST"
+    form = BulkMaterialForm(request.POST if post else None)
+    formset = BulkMaterialFormSet(request.POST if post else None, request.FILES if post else None)
+
+    if post:
+        form_valid = form.is_valid()
+        formset_valid = formset.is_valid()
+        if form_valid and formset_valid:
+            publish_now = form.cleaned_data["publish_now"]
+            if publish_now and not request.user.has_perm("content.change_articleversion"):
+                form.add_error("publish_now", "Недостаточно прав для публикации материалов.")
+            else:
+                try:
+                    versions = _save_bulk_materials(request.user, form.cleaned_data, formset)
+                except (ValidationError, InvalidStatusTransition) as exc:
+                    form.add_error(None, exc)
+                except MediaWriteError as exc:
+                    form.add_error(None, str(exc))
+                else:
+                    messages.success(request, f"Добавлено материалов: {len(versions)}.")
+                    return redirect("content:library")
+
+    return render(request, "content/bulk_new_materials.html", {
+        "form": form,
+        "formset": formset,
+        "title": "Массовая загрузка материалов",
+        "section": "Мои материалы",
+        "description": (
+            "Выберите семестр и дисциплину, затем добавьте несколько материалов за один раз. "
+            "По умолчанию материалы сохраняются черновиками."
+        ),
+        "submit_label": "Загрузить материалы",
+        "back_url": reverse("content:library"),
+        "ai_suggestions_available": ai_suggestions_available(),
+    })
+
+
+def _ai_error(code: str, message: str, status: int) -> JsonResponse:
+    return JsonResponse({"error": {"code": code, "message": message}}, status=status)
+
+
+@login_required
+@permission_required(
+    ("content.add_article", "content.add_articleversion", "content.add_fileattachment"),
+    raise_exception=True,
+)
+@require_POST
+@never_cache
+def ai_suggest(request):
+    """Предлагает описание по новым файлам через внешний AI-провайдер.
+
+    Тумблер ``ai_enabled`` — клиентский контроль приватности, а не граница
+    доступа. Реальные ограничения: аутентификация, три права на материалы,
+    глобальная настройка ``AI_ENABLED`` и серверные лимиты размера/типов.
+    """
+    enabled = (request.POST.get("ai_enabled") or "").strip().lower()
+    if not ai_suggestions_available():
+        error = AINotConfigured()
+        return _ai_error(error.code, str(error), error.status)
+    if enabled not in {"1", "true", "yes", "on"}:
+        return _ai_error("ai_disabled", "AI-подсказки отключены для этой страницы.", 400)
+
+    files = request.FILES.getlist("files") or request.FILES.getlist("file")
+    try:
+        description = suggest_description(
+            files,
+            title=(request.POST.get("title") or "")[:300],
+            material_type=(request.POST.get("material_type") or "")[:100],
+            user_id=request.user.pk,
+        )
+    except AISuggestionError as exc:
+        return _ai_error(exc.code, str(exc), exc.status)
+    return JsonResponse({"description": description})
+
+
+@login_required
 @permission_required(("content.change_article", "content.change_articleversion", "content.add_articleversion", "content.add_fileattachment", "content.delete_fileattachment"), raise_exception=True)
 @require_http_methods(["GET", "HEAD", "POST"])
 def edit_version(request, pk, version_id):
@@ -104,9 +210,12 @@ def _edit_material(request, source=None):
 
     title = "Новый материал"
     back_url = reverse("content:library")
+    bulk_upload_url = ""
     if source is not None:
         title = "Редактировать черновик" if source.status == ArticleVersion.Status.DRAFT else "Создать черновик из редакции"
         back_url = reverse("content:revision", args=[source.article_id, source.pk])
+    elif request.user.can_bulk_upload:
+        bulk_upload_url = reverse("content:bulk_new_materials")
     return render(request, "form_page.html", {
         "form": form,
         "title": title,
@@ -114,6 +223,8 @@ def _edit_material(request, source=None):
         "description": "Материал появится в каталоге только после проверки модератором.",
         "submit_label": "Сохранить черновик",
         "back_url": back_url,
+        "bulk_upload_url": bulk_upload_url,
+        "ai_suggestions_available": ai_suggestions_available(),
     })
 
 
@@ -171,6 +282,55 @@ def _save_version(author, source, data):
     ])
     article.save(update_fields=["updated_at"])
     return draft
+
+
+def _save_bulk_materials(author, data, formset):
+    """Создаёт по статье на каждую заполненную строку массовой загрузки."""
+    stored = []
+    versions = []
+    try:
+        with transaction.atomic():
+            for row in formset:
+                row_data = getattr(row, "cleaned_data", None)
+                if not row_data:
+                    continue
+                uploads = row_data.get("file") or []
+                content = (row_data.get("content") or "").strip()
+                title = (row_data.get("title") or "").strip()
+                material_type = row_data.get("material_type") or data["material_type"]
+                if not (uploads or content):
+                    continue
+                if not title:
+                    title = pathlib.Path(uploads[0].name).stem
+                article = Article.objects.create(author=author)
+                version = create_draft_version(
+                    article,
+                    created_by=author,
+                    semester_discipline=data["semester_discipline"],
+                    material_type=material_type,
+                    title=title[:300],
+                    content=content,
+                )
+                for upload in uploads:
+                    attachment = FileAttachment(
+                        version=version,
+                        uploaded_by=author,
+                        original_name=upload.name,
+                        size_bytes=upload.size,
+                    )
+                    store_upload(attachment.file, upload, stored)
+                    attachment.save()
+                if data["publish_now"]:
+                    submit_for_review(version)
+                    version = publish_version(
+                        version, moderator=author, reason="Массовая загрузка"
+                    )
+                versions.append(version)
+    except Exception:
+        for storage, name in stored:
+            delete_media(storage, name)
+        raise
+    return versions
 
 
 @login_required

@@ -21,6 +21,7 @@ from apps.content.ai import (
 from apps.catalog.models import MaterialType
 from apps.content.models import ArticleVersion
 from apps.testing import (
+    build_text_pdf,
     create_catalog,
     create_moderator,
     create_published_article,
@@ -60,35 +61,6 @@ def chat_response(content, status_code=200):
 
 def text_upload(name="lecture.txt", text="Конспект лекции по морфологии.", encoding="utf-8"):
     return SimpleUploadedFile(name, text.encode(encoding), content_type="text/plain")
-
-
-def build_text_pdf(text="Lecture notes on morphology and syntax."):
-    stream = f"BT /F1 24 Tf 72 720 Td ({text}) Tj ET".encode("latin-1")
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    output = io.BytesIO()
-    output.write(b"%PDF-1.4\n")
-    offsets = [0]
-    for index, body in enumerate(objects, 1):
-        offsets.append(output.tell())
-        output.write(f"{index} 0 obj\n".encode("ascii"))
-        output.write(body)
-        output.write(b"\nendobj\n")
-    xref = output.tell()
-    output.write(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
-    output.write(b"0000000000 65535 f \n")
-    for offset in offsets[1:]:
-        output.write(f"{offset:010d} 00000 n \n".encode("ascii"))
-    output.write(
-        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode("ascii")
-    )
-    return output.getvalue()
 
 
 def build_image_pdf():

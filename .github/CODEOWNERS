@@ -1,8 +1,16 @@
 # Repository owner inferred from origin. Confirm write access and review ownership
 # in GitHub before enabling required code-owner review on protected main.
-/.github/                  @levkoLuk
-/deploy/                   @levkoLuk
-/requirements-prod.lock    @levkoLuk
-/requirements.txt          @levkoLuk
-/config/health.py          @levkoLuk
-/README.md                 @levkoLuk
+/.github/                  @levkoLuk @maxmine2
+/deploy/                   @levkoLuk @maxmine2
+/requirements-prod.lock    @levkoLuk @maxmine2
+/requirements.txt          @levkoLuk @maxmine2
+/config/health.py          @levkoLuk @maxmine2
+/README.md                 @levkoLuk @maxmine2
+/apps/                     @levkoLuk @maxmine2
+/config/                   @levkoLuk @maxmine2
+/templates/                @levkoLuk @maxmine2
+/tools/                    @levkoLuk @maxmine2
+/docs/                     @levkoLuk @maxmine2
+/.kilo/                    @levkoLuk @maxmine2
+/media/                    @levkoLuk @maxmine2
+

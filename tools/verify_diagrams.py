@@ -94,6 +94,10 @@ def column_type(field) -> str:
     """Ожидаемый тип колонки для поля модели."""
     from django.db import models
 
+    from apps.content.models import Vector1536Field
+
+    if isinstance(field, Vector1536Field):
+        return "vector(1536)"
     if field.is_relation:
         return column_type(field.related_model._meta.pk)
     if isinstance(field, (models.BigAutoField, models.BigIntegerField)):

@@ -63,7 +63,7 @@ $env:DJANGO_MEDIA_ROOT = Join-Path $PWD.Path '.tmp/demo/media'
 
 * [Схема базы данных](docs/database-schema.md) — таблицы, поля, связи,
   ограничения, индексы, версионирование, модерация, роли.
-* [Общая ER-диаграмма](docs/diagrams/database-overview.mmd) — 17 прикладных
+* [Общая ER-диаграмма](docs/diagrams/database-overview.mmd) — 19 прикладных
   моделей.
 * Отдельные диаграммы: [accounts](docs/diagrams/accounts.mmd),
   [catalog](docs/diagrams/catalog.mmd), [content](docs/diagrams/content.mmd),
@@ -83,7 +83,7 @@ config/                 настройки, загрузчик .env, URL, WSGI/A
 apps/
   accounts/             User, ExternalAccount, Profile, ProfileLink, роли
   catalog/              Semester, Discipline, SemesterDiscipline, MaterialType
-  content/              Article, ArticleVersion, FileAttachment, Comment, services
+  content/              Article, ArticleVersion, FileAttachment, Comment, RAG, services
   moderation/           ModerationEvent, Report, FeedbackMessage, services
   notifications/        Notification, AuditLog
 templates/              страницы каталога, материалов и личного кабинета
@@ -202,6 +202,83 @@ cp .env.example .env    # Windows: copy .env.example .env
 После изменения переменных выполните `collectstatic` и перезапустите Gunicorn.
 Миграции не требуются.
 
+### Семантический поиск (RAG)
+
+Необязательная надстройка над поиском по ключевым словам. Для вошедших
+пользователей запрос дополнительно сравнивается с эмбеддингами опубликованных
+материалов; выдача объединяется по Reciprocal Rank Fusion. Гости продолжают
+пользоваться прежним поиском по названию, тексту и дисциплине. Черновики,
+редакции на проверке, архивные, отклонённые и удалённые материалы, а также
+текст вложений в выдачу не попадают: каждый векторный запрос присоединяет
+`ArticleVersion.public()`.
+
+Требования:
+
+* PostgreSQL с расширением `pgvector` (пакет `postgresql-16-pgvector` на
+  Ubuntu 24.04) и выполненным один раз `CREATE EXTENSION vector;` от
+  суперпользователя. Django-миграции расширение не создают;
+* ключ провайдера (`AI_EMBEDDING_API_KEY` или общий `AI_API_KEY`), модель
+  эмбеддингов и размерность `1536`. По умолчанию используется
+  OpenAI-совместимый шлюз: `AI_EMBEDDING_API_STYLE=openai`,
+  `AI_EMBEDDING_BASE_URL=https://<шлюз>/api/v1` (если не задан, берётся
+  `AI_BASE_URL`), запрос `POST /embeddings` с заголовком
+  `Authorization: Bearer`. Для прямого Gemini API задайте
+  `AI_EMBEDDING_API_STYLE=gemini` и
+  `AI_EMBEDDING_BASE_URL=https://generativelanguage.googleapis.com/v1beta`;
+* `RAG_ENABLED=true` только после индексации корпуса.
+
+Порядок включения:
+
+```bash
+# 1. Применить миграции (создаются пустые таблицы и HNSW-индекс).
+python manage.py migrate --noinput
+
+# 2. Проиндексировать опубликованные материалы. Команда идемпотентна,
+#    поддерживает --limit, --version-id, --reindex, --prune, --dry-run и --sleep.
+python manage.py index_materials --limit 100
+
+# 3. Включить поиск и индексацию при публикации.
+#    RAG_ENABLED=true в окружении, затем перезапустить Gunicorn.
+```
+
+После включения каждая публикация запускает ограниченную по времени
+(`RAG_PUBLISH_BUDGET_SECONDS`) индексацию после коммита транзакции. Команда
+`index_materials` догоняет всё, что осталось `partial`/`failed`, и удаляет
+фрагменты непубличных редакций с `--prune`.
+
+Перед релизом добавьте метки `content.0003_rag_chunks` и
+`content.0004_chunk_embedding_hnsw` в `/etc/fiplhub/compatible-migrations.json`:
+миграции аддитивны (новые таблицы и индекс), предыдущий релиз их игнорирует.
+
+* **Приватность.** Индексация отправляет текст и (при поддержке провайдера)
+  изображения страниц PDF внешнему провайдеру эмбеддингов. Не включайте RAG
+  для конфиденциальных материалов. В журналы приложения не попадают текст,
+  изображения, эмбеддинги, поисковый запрос и ключ.
+* **Изображения.** Прямой Gemini индексирует страницы PDF и изображения как
+  картинки. При включённых эмбеддингах изображений каждая страница PDF
+  индексируется дважды — по текстовому слою и как изображение страницы. Для
+  OpenAI-совместимых шлюзов, которые обычно принимают только текст, по
+  умолчанию (`AI_EMBEDDING_IMAGE_INPUT=skip`) PDF индексируются только по
+  текстовому слою, а изображения без текста пропускаются. Если шлюз
+  поддерживает мультимодальные эмбеддинги, задайте
+  `AI_EMBEDDING_IMAGE_INPUT=data_url`.
+* **Стоимость.** Ограниченная индексация при публикации и команда
+  `index_materials` расходуют квоту провайдера; `RAG_ENABLED` не ограничивает
+  стоимость явного запуска команды.
+* **Аварийное отключение.** `RAG_ENABLED=false` выключает и семантический
+  поиск, и индексацию при публикации без отката кода. Команда дозаполнения
+  остаётся доступной.
+* **Откат.** Таблицы аддитивны; старая версия кода их игнорирует. Не удаляйте
+  расширение и таблицы при откате — сначала выключите `RAG_ENABLED`.
+* **SQLite.** В демо и локальных тестах векторное поле хранится как текст,
+  RAG выключен, поиск остаётся ключевым.
+* **Совместимость шлюза.** Для `openai` передаются `dimensions` и
+  `encoding_format`; `taskType` не отправляется, пока не задано
+  `AI_EMBEDDING_SEND_TASK_TYPE=true` (тогда он маппится в `input_type`
+  `search_query` / `search_document`). Если шлюз не принимает `dimensions`,
+  задайте `AI_EMBEDDING_SEND_DIMENSIONS=false`. Для `gemini` отправляется
+  нативный `taskType`; пустые `AI_EMBEDDING_TASK_*` отключают его.
+
 ### Сезонное оформление
 
 Новогодний дизайн включается сервером по календарю проекта (`TIME_ZONE`) и не
@@ -270,6 +347,7 @@ python manage.py init_roles                   # синхронизировать
 python manage.py createsuperuser              # администратор для входа в панель
 python manage.py test                         # автотесты (PostgreSQL)
 DJANGO_MEDIA_STORAGE=local DJANGO_DB_ENGINE=sqlite python manage.py test # автотесты на SQLite
+python manage.py index_materials --limit 100  # дозаполнить индекс RAG (PostgreSQL)
 python tools/verify_diagrams.py               # сверить ER-диаграммы с моделями
 ```
 
@@ -290,7 +368,10 @@ python tools/verify_diagrams.py               # сверить ER-диаграм
 * прохождение черновика, комментария и обращения через модерацию;
 * проверку подписанного ID token, домена и привязки Google-аккаунта;
 * нормализацию email и загрузку `.env`;
-* «только просмотр» для журналов модерации и аудита.
+* «только просмотр» для журналов модерации и аудита;
+* семантический поиск: клиент эмбеддингов, идемпотентную индексацию,
+  индексацию после публикации, команду `index_materials`, гибридное слияние
+  и отсутствие утечек черновиков и вложений в гостевую выдачу.
 
 ## Административная панель
 

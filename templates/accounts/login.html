@@ -13,10 +13,10 @@
             <button class="button button-primary" type="submit">Продолжить через Google</button>
         </form>
         <a href="https://accounts.google.com/signin/recovery">Восстановить доступ к аккаунту Google</a>
-    {% else %}<p>В этой версии вход через Google ещё не настроен.</p>{% endif %}
+    {% else %}<p>Вход через Google недоступен.</p>{% endif %}
     <p>Каталог и чтение материалов открыты без входа; скачивание доступно одобренным участникам.</p>
     <a class="text-link" href="{% url 'catalog:catalog_home' %}">Перейти в каталог →</a>
     {% url 'accounts:dashboard' as dashboard_url %}
-    <a href="{% url 'admin:login' %}?next={{ dashboard_url|urlencode }}">Служебный вход для команды</a>
+    <a href="{% url 'admin:login' %}?next={{ next|default:dashboard_url|urlencode }}">Служебный вход для команды</a>
 </div>
 {% endblock %}

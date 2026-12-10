@@ -104,6 +104,13 @@ class GoogleLoginTests(TestCase):
         )
         login = self.client.get(reverse("accounts:login"), {"next": landing})
         self.assertContains(login, f'name="next" value="{escape(landing)}"')
+        self.assertRedirects(
+            self.callback(self.start(landing)),
+            reverse("accounts:pending"),
+            fetch_redirect_response=False,
+        )
+        approve_user(User.objects.get(email="student@g.nsu.ru"))
+        self.client.post(reverse("accounts:logout"))
         self.assertRedirects(self.callback(self.start(landing)), landing)
         self.assertContains(self.client.get(landing), '<details class="material-upload" open>')
 

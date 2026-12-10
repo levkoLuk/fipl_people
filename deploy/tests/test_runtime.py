@@ -31,6 +31,7 @@ class TransactionTests(unittest.TestCase):
         self.job = Transaction(self.paths)
         self.job.fetch_exact = Mock()
         self.job.manage = Mock(return_value="[X]  accounts.0001_initial\n")
+        self.job.classify = Mock(return_value={"auto": [], "review": []})
         self.job.restart = Mock()
         self.job.smoke = Mock()
         start = patch("deploy.runtime.start_candidate", return_value=Mock(poll=Mock(return_value=None)))

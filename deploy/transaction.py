@@ -1,6 +1,7 @@
 """Administrator-installed release transaction. Run as the deployment user."""
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -42,6 +43,23 @@ class Transaction:
         env["PGOPTIONS"] = "-c lock_timeout=5000 -c statement_timeout=120000"
         return self.run([str(release / ".venv/bin/python"), "manage.py", *args],
                         cwd=release, env=env, timeout=timeout).stdout
+
+    def classify(self, release, labels, sha):
+        """Split pending migrations into auto-approved and review-required."""
+        if not labels:
+            return {"auto": [], "review": []}
+        env = runtime.release_environment(sha)
+        env["DJANGO_SETTINGS_MODULE"] = "config.settings"
+        env["PYTHONPATH"] = str(release)
+        # Capture stdout only: Django warnings on stderr must not corrupt the JSON.
+        result = subprocess.run(
+            [str(release / ".venv/bin/python"),
+             str(self.paths.scripts / "classify_migrations.py"), *labels],
+            cwd=release, env=env, text=True, stdout=subprocess.PIPE, timeout=120,
+        )
+        if result.returncode != 0:
+            raise DeploymentError("Migration classification failed")
+        return json.loads(result.stdout)
 
     def prepare(self, sha):
         releases = self.paths.releases
@@ -213,9 +231,15 @@ class Transaction:
         if not entries or len(entries) != sum(line.startswith(("[X]", "[ ]")) for line in plan.splitlines()):
             raise DeploymentError("Could not inspect the complete migration plan")
         pending_migrations = [f"{app}.{name}" for status, app, name in entries if status == " "]
-        validate(self.paths.policy, sha,
-                 [f"{app}.{name}" for _, app, name in entries] if bootstrap else pending_migrations,
-                 bootstrap=bootstrap)
+        if bootstrap:
+            validate(self.paths.policy, sha,
+                     [f"{app}.{name}" for _, app, name in entries], bootstrap=True)
+        else:
+            classification = self.classify(release, pending_migrations, sha)
+            if classification["auto"]:
+                print("Auto-approved backward-compatible migrations: "
+                      + ", ".join(sorted(classification["auto"])), flush=True)
+            validate(self.paths.policy, sha, classification["review"], bootstrap=False)
         mutating = bootstrap or bool(pending_migrations)
         if mutating:
             print(f"Creating and verifying PostgreSQL backup for {sha}", flush=True)

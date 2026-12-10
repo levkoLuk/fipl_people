@@ -107,7 +107,8 @@ SHA=${SHA:-$HEAD_SHA}
   || die "--sha must match --source HEAD ($HEAD_SHA); check out the reviewed commit"
 [[ $SHA =~ ^[0-9a-f]{40}$ ]] || die "invalid --sha"
 for f in deploy/control.py deploy/entrypoint.py deploy/migration_policy.py \
-         deploy/runtime.py deploy/smoke.py deploy/transaction.py deploy/sudoers \
+         deploy/classify_migrations.py deploy/runtime.py deploy/smoke.py \
+         deploy/transaction.py deploy/sudoers \
          deploy/certbot-renew-hook requirements-prod.lock; do
   [[ -f $SOURCE/$f ]] || die "--source is missing $f"
 done
@@ -182,7 +183,7 @@ setup_backup_volume
 # ---------------------------------------------------------------------------
 log "install deploy scripts, units, sudoers, certbot hook"
 install -o root -g root -m 0644 \
-  "$SOURCE"/deploy/{entrypoint,migration_policy,runtime,smoke,transaction}.py \
+  "$SOURCE"/deploy/{entrypoint,migration_policy,classify_migrations,runtime,smoke,transaction}.py \
   /usr/local/lib/fiplhub/
 install -o root -g root -m 0755 "$SOURCE"/deploy/control.py /usr/local/sbin/fiplhub-control
 install -o root -g root -m 0644 "$SOURCE"/deploy/systemd/*.service /etc/systemd/system/

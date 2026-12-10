@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Заявка на рассмотрении — ФИПЛХАБ{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">Сообщество ФИПЛ НГУ</p>
+    <h1>Заявка на рассмотрении</h1>
+    <p>{{ user.email }}</p>
+</header>
+<div class="panel prose form-stack">
+    <p>Учётная запись создана и ожидает одобрения модератора. Пока доступ к каталогу, скачиванию материалов и участию в сообществе закрыт.</p>
+    <p>Обычно проверка занимает немного времени. Вернитесь на эту страницу позже, чтобы узнать решение.</p>
+    <div class="action-row">
+        <a class="button button-primary" href="{% url 'accounts:pending' %}">Проверить статус</a>
+    </div>
+    <form class="action-row" method="post" action="{% url 'accounts:logout' %}">
+        {% csrf_token %}<button class="button button-secondary" type="submit">Выйти из аккаунта</button>
+    </form>
+</div>
+{% endblock %}

@@ -7,7 +7,7 @@
     <h1>{{ title }}</h1>
     {% if description %}<p>{{ description }}</p>{% endif %}
 </header>
-<form class="panel form-stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}"{% endif %}>
+<form class="panel form-stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}{% if ai_suggestions_available %} data-ai-suggest-url="{% url 'content:ai_suggest' %}" data-ai-max-bytes="{{ ai_max_file_bytes }}"{% endif %}>
     {% csrf_token %}
     {% include 'form_fields.html' %}
     <div class="action-row">

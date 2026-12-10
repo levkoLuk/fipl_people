@@ -15,6 +15,9 @@
     {% if perms.accounts.change_profile %}
         <a class="card card-link" href="{% url 'accounts:profile_edit' %}"><h2>Профиль</h2><p>Имя, описание, ссылки и видимость для посетителей.</p></a>
     {% endif %}
+    {% if perms.accounts.approve_user %}
+        <a class="card card-link" href="{% url 'moderation:approvals' %}"><h2>Одобрение учётных записей</h2><p>Ожидают решения: {{ pending_approvals }}.</p></a>
+    {% endif %}
     {% url 'moderation:feedback' as feedback_url %}
     {% if feedback_url and perms.moderation.add_feedbackmessage %}
         <a class="card card-link" href="{{ feedback_url }}"><h2>Обратная связь</h2><p>Обращения в команду и ответы.</p></a>

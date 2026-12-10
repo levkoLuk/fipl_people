@@ -79,6 +79,11 @@ class User(AbstractUser):
     это записи :class:`django.contrib.auth.models.Group`.
     """
 
+    class ApprovalStatus(models.TextChoices):
+        PENDING = "pending", "Ожидает одобрения"
+        APPROVED = "approved", "Одобрен"
+        REJECTED = "rejected", "Отклонён"
+
     username = None
     email = models.EmailField(
         "электронная почта",
@@ -89,6 +94,24 @@ class User(AbstractUser):
         "активна",
         default=True,
         help_text="Снятие флага блокирует вход без удаления данных.",
+    )
+    approval_status = models.CharField(
+        "статус одобрения",
+        max_length=16,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.APPROVED,
+    )
+    approval_note = models.TextField("причина решения", blank=True)
+    approval_reviewed_by = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="approval_reviews",
+        verbose_name="кто рассмотрел",
+    )
+    approval_reviewed_at = models.DateTimeField(
+        "когда рассмотрено", null=True, blank=True
     )
 
     USERNAME_FIELD = "email"
@@ -111,6 +134,12 @@ class User(AbstractUser):
         ]
         indexes = [
             models.Index(fields=["is_active"], name="user_is_active_idx"),
+            models.Index(
+                fields=["approval_status"], name="user_approval_status_idx"
+            ),
+        ]
+        permissions = [
+            ("approve_user", "Can approve user accounts"),
         ]
 
     def __str__(self) -> str:
@@ -130,6 +159,22 @@ class User(AbstractUser):
     def role_names(self) -> set[str]:
         """Названия групп пользователя (роли USER/MODERATOR/ADMIN)."""
         return set(self.groups.values_list("name", flat=True))
+
+    @property
+    def is_approved(self) -> bool:
+        """Признак одобренной учётной записи."""
+        return self.approval_status == self.ApprovalStatus.APPROVED
+
+    @property
+    def has_community_access(self) -> bool:
+        """Доступ к сообществу: активная и одобренная учётная запись.
+
+        Персонал и суперпользователи обходят проверку одобрения, чтобы
+        команда не могла заблокировать сама себя.
+        """
+        return self.is_active and (
+            self.is_staff or self.is_superuser or self.is_approved
+        )
 
     def has_role(self, *role_names: str) -> bool:
         """Проверяет членство в указанных группах."""

@@ -24,6 +24,7 @@
                 <span>ФИПЛ<span class="brand-accent">ХАБ</span><small>СТУДЕНТАМ ФИПЛ НГУ</small></span>
             </a>
             {% with route=request.resolver_match %}
+            {% if not approval_restricted %}
             <nav class="site-nav" aria-label="Основная навигация">
                 <a href="{% url 'catalog:catalog_home' %}"{% if route.namespace == 'catalog' and route.url_name != 'search' or route.url_name == 'detail' and route.namespace == 'content' %} aria-current="true"{% endif %}>Каталог</a>
                 {% if people_url %}<a href="{{ people_url }}"{% if route.url_name == 'people' or route.url_name == 'profile' %} aria-current="true"{% endif %}>Люди</a>{% endif %}
@@ -41,6 +42,7 @@
                     <a class="button button-small button-secondary" href="{{ login_url }}">Войти</a>
                 {% endif %}
             </div>
+            {% endif %}
             {% endwith %}
         </div>
     </header>
@@ -57,15 +59,17 @@
     <footer class="site-footer">
         <div class="container footer-inner">
             <div>
-                <a class="footer-brand" href="{% url 'home' %}">ФИПЛХАБ</a>
+                {% if approval_restricted %}<span class="footer-brand">ФИПЛХАБ</span>{% else %}<a class="footer-brand" href="{% url 'home' %}">ФИПЛХАБ</a>{% endif %}
                 <p>Фундаментальная и прикладная лингвистика · НГУ</p>
                 {% if footer_version %}<p class="footer-version">Версия: <code>{{ footer_version }}</code></p>{% endif %}
             </div>
+            {% if not approval_restricted %}
             <nav aria-label="Ссылки в подвале">
                 <a href="{% url 'catalog:catalog_home' %}">Каталог</a>
                 <a href="{% url 'about' %}">О проекте</a>
                 {% if user.is_staff %}<a href="{% url 'admin:index' %}">Администрирование</a>{% endif %}
             </nav>
+            {% endif %}
         </div>
     </footer>
 </body>

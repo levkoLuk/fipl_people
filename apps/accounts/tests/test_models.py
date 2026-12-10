@@ -34,6 +34,30 @@ class UserModelTests(TestCase):
         self.assertFalse(user.is_staff)
         self.assertFalse(user.is_superuser)
 
+    def test_approval_defaults_to_approved_and_grants_access(self):
+        user = User.objects.create_user(email="approval@g.nsu.ru")
+        self.assertEqual(user.approval_status, User.ApprovalStatus.APPROVED)
+        self.assertTrue(user.is_approved)
+        self.assertTrue(user.has_community_access)
+
+    def test_pending_and_rejected_have_no_community_access(self):
+        for status in (User.ApprovalStatus.PENDING, User.ApprovalStatus.REJECTED):
+            with self.subTest(status=status):
+                user = User.objects.create_user(
+                    email=f"{status}@g.nsu.ru", approval_status=status
+                )
+                self.assertFalse(user.is_approved)
+                self.assertFalse(user.has_community_access)
+
+    def test_staff_bypasses_approval_status(self):
+        user = User.objects.create_user(
+            email="staff-pending@g.nsu.ru",
+            approval_status=User.ApprovalStatus.PENDING,
+            is_staff=True,
+        )
+        self.assertFalse(user.is_approved)
+        self.assertTrue(user.has_community_access)
+
     def test_block_and_unblock(self):
         user = create_student()
         user.block()

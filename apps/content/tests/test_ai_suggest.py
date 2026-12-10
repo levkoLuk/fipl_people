@@ -38,7 +38,7 @@ AI_CONFIG = {
     "AI_VISION_BASE_URL": "",
     "AI_VISION_API_KEY": "",
     "AI_TIMEOUT_SECONDS": 30,
-    "AI_MAX_FILE_BYTES": 25 * 1024 * 1024,
+    "AI_MAX_FILE_BYTES": 200 * 1024 * 1024,
     "AI_MAX_FILES": 10,
     "AI_MAX_TEXT_CHARS": 20000,
     "AI_MAX_VISION_PAGES": 3,
@@ -199,6 +199,17 @@ class AISuggestEndpointTests(TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.json()["error"]["code"], "file_too_large")
 
+    @override_settings(AI_MAX_FILE_BYTES=10)
+    @patch("apps.content.ai.requests.post")
+    def test_file_limit_is_per_file_not_total(self, post):
+        post.return_value = chat_response(SUMMARY)
+        self.client.force_login(self.author)
+        response = self.post_files(
+            [text_upload("one.txt", text="12345678"), text_upload("two.txt", text="12345678")]
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"description": SUMMARY})
+
     def test_unsupported_suffix_returns_415(self):
         self.client.force_login(self.author)
         upload = SimpleUploadedFile("scan.doc", b"legacy", content_type="application/msword")
@@ -324,6 +335,7 @@ class AISuggestFormTests(TestCase):
         self.assertContains(response, 'name="ai_enabled"')
         self.assertContains(response, "checked")
         self.assertContains(response, 'data-ai-suggest-url="' + reverse("content:ai_suggest") + '"')
+        self.assertContains(response, 'data-ai-max-bytes="209715200"')
         self.assertContains(response, "js/ai-suggest.js")
 
     def test_bulk_form_renders_toggle_first_and_script(self):
@@ -333,6 +345,7 @@ class AISuggestFormTests(TestCase):
         self.assertEqual(list(response.context["form"].fields)[0], "ai_enabled")
         self.assertContains(response, 'name="ai_enabled"')
         self.assertContains(response, 'data-ai-suggest-url="' + reverse("content:ai_suggest") + '"')
+        self.assertContains(response, 'data-ai-max-bytes="209715200"')
         self.assertContains(response, "js/ai-suggest.js")
 
     @override_settings(AI_ENABLED=False)

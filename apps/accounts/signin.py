@@ -15,7 +15,8 @@ from django.views.decorators.http import require_GET, require_POST, require_safe
 
 from apps.accounts import google
 from apps.accounts.models import ExternalAccount, User, normalize_email_address
-from apps.accounts.roles import ROLE_NAMES, ROLE_USER
+from apps.accounts.roles import RoleSyncError
+from apps.accounts.services import ensure_member_role
 
 
 def _google_configured():
@@ -24,6 +25,15 @@ def _google_configured():
 
 def _local_next(url):
     return url if url.startswith("/") and url_has_allowed_host_and_scheme(url, allowed_hosts=set()) else ""
+
+
+def _landing_for(user, next_url=""):
+    """Куда направить пользователя после входа с учётом статуса одобрения."""
+    if user.is_staff or user.is_superuser or user.is_approved:
+        return next_url or reverse("accounts:dashboard")
+    if user.approval_status == User.ApprovalStatus.REJECTED:
+        return reverse("accounts:approval_rejected")
+    return reverse("accounts:pending")
 
 
 @transaction.atomic
@@ -57,15 +67,17 @@ def _account_for_claims(claims):
         return user
 
     if user is None:
-        user = User.objects.create_user(email)
+        user = User.objects.create_user(
+            email, approval_status=User.ApprovalStatus.PENDING
+        )
     elif (
         user.is_staff or user.is_superuser or user.last_login or user.has_usable_password()
         or user.external_accounts.exists() or user.user_permissions.exists()
     ):
         raise ValidationError("Этот адрес уже используется на сайте. Обратитесь к команде ФИПЛХАБа.")
 
-    if not user.has_role(*ROLE_NAMES):
-        user.groups.add(Group.objects.get(name=ROLE_USER))
+    if user.approval_status == User.ApprovalStatus.APPROVED:
+        ensure_member_role(user)
     ExternalAccount.objects.create(user=user, provider_uid=uid, email_verified=True)
     return user
 
@@ -75,7 +87,7 @@ def _account_for_claims(claims):
 def login_page(request):
     next_url = _local_next(request.GET.get("next", ""))
     if request.user.is_authenticated:
-        return redirect(next_url or "accounts:dashboard")
+        return redirect(_landing_for(request.user, next_url))
     return render(request, "accounts/login.html", {
         "next": next_url,
         "google_configured": _google_configured(),
@@ -111,7 +123,9 @@ def google_callback(request):
         messages.error(request, "Не удалось завершить вход через Google. Попробуйте ещё раз.")
     except Group.DoesNotExist:
         messages.error(request, "Регистрация пока недоступна. Обратитесь к команде ФИПЛХАБа.")
+    except RoleSyncError:
+        messages.error(request, "Регистрация пока недоступна. Обратитесь к команде ФИПЛХАБа.")
     else:
         login(request, user)
-        return redirect(_local_next(next_url) or "accounts:dashboard")
+        return redirect(_landing_for(user, _local_next(next_url)))
     return redirect("accounts:login")

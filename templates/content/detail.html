@@ -28,7 +28,7 @@
                 {% for attachment in attachments %}
                     <li>
                         <a class="attachment" href="{% url 'content:download' pk=version.article_id file_id=attachment.pk %}" download>
-                            <span><strong>{{ attachment.original_name }}</strong><small>{{ attachment.size_bytes|filesizeformat }}{% if not user.is_authenticated %} · Для скачивания войдите{% endif %}</small></span>
+                            <span><strong>{{ attachment.original_name }}</strong><small>{{ attachment.size_bytes|filesizeformat }}{% if not user.is_authenticated %} · Для скачивания нужен одобренный аккаунт{% endif %}</small></span>
                             <span class="card-arrow" aria-hidden="true">↓</span>
                         </a>
                     </li>

@@ -1,6 +1,6 @@
 ﻿%% FIPLPEOPLE.RU — ER-диаграмма приложения accounts
 %% Пользователи, внешние аккаунты, профили и ссылки профиля.
-%% Источник истины: apps/accounts/models.py и миграции accounts/0001, accounts/0002.
+%% Источник истины: apps/accounts/models.py и миграции accounts/0001, accounts/0002, accounts/0004.
 %% verify: complete
 erDiagram
     direction LR
@@ -12,6 +12,10 @@ erDiagram
         boolean is_active "блокировка без удаления данных"
         boolean is_staff "доступ в Django Admin"
         boolean is_superuser "полные права; выдаёт только суперпользователь"
+        varchar(16) approval_status "pending, approved, rejected; по умолчанию approved"
+        text approval_note "причина решения; пусто, если не задана"
+        bigint approval_reviewed_by_id FK "null: кто рассмотрел заявку"
+        timestamptz approval_reviewed_at "null: когда рассмотрено"
         varchar(150) first_name
         varchar(150) last_name
         timestamptz date_joined "дата регистрации"
@@ -51,6 +55,7 @@ erDiagram
 
     USER ||--o| PROFILE : "имеет ровно один профиль"
     USER ||--o{ EXTERNAL_ACCOUNT : "входит через провайдера"
+    USER |o--o{ USER : "рассмотрел заявки на одобрение"
     PROFILE ||--o{ PROFILE_LINK : "содержит ссылки"
 
     classDef accounts fill:#e8f0fe,stroke:#4a6fb5,stroke-width:2px,color:#1f2933

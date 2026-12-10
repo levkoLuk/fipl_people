@@ -59,6 +59,7 @@
             <div>
                 <a class="footer-brand" href="{% url 'home' %}">ФИПЛХАБ</a>
                 <p>Фундаментальная и прикладная лингвистика · НГУ</p>
+                {% if footer_version %}<p class="footer-version">Версия: <code>{{ footer_version }}</code></p>{% endif %}
             </div>
             <nav aria-label="Ссылки в подвале">
                 <a href="{% url 'catalog:catalog_home' %}">Каталог</a>

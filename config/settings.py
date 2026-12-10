@@ -111,6 +111,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "config.theme.christmas_theme",
+                "config.version.footer_version",
             ],
         },
     },
@@ -197,6 +198,18 @@ USE_TZ = True
 # переходить через границу года. Пустое значение отключает оформление.
 CHRISTMAS_THEME_START = env_month_day("CHRISTMAS_THEME_START", "12-15")
 CHRISTMAS_THEME_END = env_month_day("CHRISTMAS_THEME_END", "01-14")
+
+# ---------------------------------------------------------------------------
+# Версия в подвале сайта
+# ---------------------------------------------------------------------------
+# off — скрыть; git — короткий SHA текущего коммита; file — значение из
+# version.txt; auto — version.txt, если он заполнен, иначе короткий SHA.
+FOOTER_VERSION_SOURCE = os.getenv("FOOTER_VERSION_SOURCE", "auto").strip().lower()
+if FOOTER_VERSION_SOURCE not in {"off", "git", "file", "auto"}:
+    raise ImproperlyConfigured(
+        "FOOTER_VERSION_SOURCE должен быть одним из: off, git, file, auto; "
+        f"получено {FOOTER_VERSION_SOURCE!r}."
+    )
 
 # ---------------------------------------------------------------------------
 # Статические файлы и пользовательские загрузки
@@ -289,6 +302,26 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = int(
 MAX_ATTACHMENT_SIZE_BYTES = int(
     os.getenv("MAX_ATTACHMENT_SIZE_BYTES", str(200 * 1024 * 1024))
 )
+
+# ---------------------------------------------------------------------------
+# AI-подсказки для описаний материалов
+# ---------------------------------------------------------------------------
+# Интеграция необязательна: при пустых значениях подсказки скрыты, а endpoint
+# возвращает 503. Отсутствие настроек не останавливает запуск приложения.
+AI_ENABLED = env_bool("AI_ENABLED", True)
+AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
+AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
+AI_TEXT_MODEL = os.getenv("AI_TEXT_MODEL", "").strip()
+AI_VISION_MODEL = os.getenv("AI_VISION_MODEL", "").strip()
+# Необязательные переопределения для модели распознавания изображений.
+AI_VISION_BASE_URL = os.getenv("AI_VISION_BASE_URL", "").strip()
+AI_VISION_API_KEY = os.getenv("AI_VISION_API_KEY", "").strip()
+AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "30"))
+AI_MAX_FILE_BYTES = int(os.getenv("AI_MAX_FILE_BYTES", str(25 * 1024 * 1024)))
+AI_MAX_FILES = int(os.getenv("AI_MAX_FILES", "10"))
+AI_MAX_TEXT_CHARS = int(os.getenv("AI_MAX_TEXT_CHARS", "20000"))
+AI_MAX_VISION_PAGES = int(os.getenv("AI_MAX_VISION_PAGES", "3"))
+AI_MAX_SUMMARY_CHARS = int(os.getenv("AI_MAX_SUMMARY_CHARS", "400"))
 
 # ---------------------------------------------------------------------------
 # Почта (уведомления и обращения администрации)

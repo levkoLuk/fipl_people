@@ -16,7 +16,9 @@ media/
 .env
 .env.prod
 
+
 # Редакторы
 .idea/
 .vscode/
 *.swp
+.kilo/
